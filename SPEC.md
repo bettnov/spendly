@@ -1,0 +1,317 @@
+## Problem
+
+My spending is spread across my bank account, Revolut and cash, so at the end of the month I don't know how much I spent and on what, and copying everything into a spreadsheet by hand is slow and full of mistakes.
+
+## Users and roles
+
+### User
+
+- She is the only user of the app and the owner of all data. There is no registration and no other accounts.
+- She logs in with a single password set in the server configuration.
+- She adds, edits and deletes payments and income.
+- She manages categories and the rules the app uses to suggest a category.
+- She sees a monthly overview of spending, income and balance.
+- She uploads bank statements, checks them against the payments in the app and confirms changes.
+- She downloads a backup and restores data from a backup.
+
+### Logged-out visitor
+
+- Sees only the login screen.
+- Gets no data, not even by calling the API directly or opening a direct link.
+
+## Features
+
+Texts in quotes are exact texts that must appear in the app.
+
+### User
+
+**1. Login**
+
+- **1.1 The user can log in with a password.**
+  - **Acceptance criteria:**
+    - The correct password logs her in and shows the Payments screen.
+    - A wrong password keeps her logged out and shows "Wrong password."
+    - Without logging in, the app returns no data, not even through a direct API call; the only exception is checking whether she is logged in.
+    - The login is remembered in a cookie that the page's JavaScript cannot read.
+
+- **1.2 The user stays logged in for 90 days.**
+  - **Acceptance criteria:**
+    - After closing and reopening the app she is still logged in.
+    - After a server restart or update she is still logged in.
+    - 90 days after logging in she has to enter the password again.
+
+- **1.3 The user can log out.**
+  - **Acceptance criteria:**
+    - The "Log out" button in Settings logs her out and shows the login screen.
+    - After logging out the app returns no data until she logs in again, not even when a direct link is opened.
+
+- **1.4 The password cannot be guessed endlessly.**
+  - **Acceptance criteria:**
+    - After 5 wrong attempts from one device within a minute, the next attempt shows "Too many attempts, try again in a minute.", even if the password is correct.
+    - After a minute she can log in again.
+
+**2. Payments and income**
+
+- **2.1 The user can add a payment.**
+  - **Acceptance criteria:**
+    - The "+" button on the Payments screen opens the "New payment" form with the fields Amount (€), Category, Merchant / payee, Note, Date and Paid with (💳 Card / account, Revolut, 💵 Cash).
+    - The cursor is in the Amount field right away and the phone shows a numeric keyboard.
+    - The amount can be entered with a dot or a comma ("12.5", "12,50"). A negative amount is saved as positive.
+    - An amount that is 0, empty, not a number or has more than 2 decimal places is not saved and "Amount must be a positive number." is shown.
+    - The default date is today, but it can be changed to any other day, also in the past (e.g. a payment from yesterday or last week). An invalid date (e.g. 30 February) is not saved and "Invalid date." is shown.
+    - The Merchant field offers merchants already in the app, most frequent first.
+    - The default source is Card / account.
+    - If the note contains "own account" (ignoring case), the payment is marked as an own transfer (rule 8.1).
+    - After saving, "Payment added" is shown and the list switches to the month of the saved payment.
+    - **Metric:** logging a payment on the phone, from tapping "+" to saving, takes less than 15 seconds.
+
+- **2.2 The user can edit and delete a payment.**
+  - **Acceptance criteria:**
+    - Tapping a payment opens the "Edit payment" form with its data; after saving, "Saved" is shown.
+    - The date can also be changed when editing. If it belongs to another month, the payment moves to that month, including in the totals.
+    - The same amount and date rules apply when editing as when adding.
+    - "Delete" asks for confirmation "Delete this payment?". After confirming, the payment disappears from the list and from all totals.
+
+- **2.3 The user sees the payments of the selected month.**
+  - **Acceptance criteria:**
+    - At the top is the month name in words ("November 2026") and arrows ‹ › to the previous and next month.
+    - When the app opens, the current month is selected. If it has no data but the app has older data, the last month with data is selected.
+    - Below the month are three numbers: Spending, Income and Balance. A balance ≥ 0 is green with "+", a negative one is red.
+    - Payments are sorted newest first; with the same date, the most recently added first.
+    - Each row shows the category icon, the merchant (or "No merchant"), a "Revolut" or "cash" label, ✓ for a reconciled payment, the date ("3 Nov"), the note, the amount and a category picker.
+    - If the month has no payments, "No payments this month yet. Add one with the + button." is shown.
+
+- **2.4 The user can show only uncategorised payments.**
+  - **Acceptance criteria:**
+    - The "Uncategorised only" toggle shows the number of uncategorised payments in brackets; own transfers are not counted.
+    - If all payments are categorised, "Everything is categorised 🎉" is shown.
+
+- **2.5 The user can add, edit and delete income.**
+  - **Acceptance criteria:**
+    - Below the payments is a collapsible section "Income this month (N)" with a "+ income" button.
+    - The income form has the fields Amount (€), From, Note and Date; the same rules as for payments apply.
+    - Deleting asks for confirmation "Delete this income?".
+
+- **2.6 The user can mark a transfer to her own account.**
+  - **Acceptance criteria:**
+    - An own transfer without a category is greyed out in the list, with a ↔️ icon and the text "not counted as spending".
+    - How own transfers are counted follows rule 8.1.
+
+**3. Categories**
+
+- **3.1 The user can manage categories.**
+  - **Acceptance criteria:**
+    - Settings contain a list of categories with the buttons ↑, ↓, "Rename" and "Delete" and a field to add a new category.
+    - An empty name is not saved and "Name is empty." is shown. A name that already exists is not saved and "You already have this category." is shown.
+    - After renaming, all payments and rules of the category show the new name.
+    - A category with payments cannot be deleted; "This category has N payments. Move them to another category first." is shown.
+    - The category order applies to every category picker and to the Overview.
+    - A new installation has 12 default categories.
+
+- **3.2 The app suggests a category based on the merchant.**
+  - **Acceptance criteria:**
+    - The merchant is compared ignoring diacritics and case. For example, the rule `billa → 🛒 Groceries` suggests "🛒 Groceries" for "BILLA s.r.o. 123".
+    - If more rules match, the longest one is used.
+    - In the form the category is filled in shortly after the merchant is typed, but only if the user hasn't picked one by hand.
+    - A payment added with a merchant and without a category is saved with the suggested category.
+    - If no rule matches, the category stays empty.
+
+- **3.3 The app learns from category corrections.**
+  - **Acceptance criteria:**
+    - Changing the category of a payment that has a merchant creates or overwrites the rule for that merchant.
+    - The next payment with the same merchant gets the new category.
+
+- **3.4 The user can manage "merchant → category" rules.**
+  - **Acceptance criteria:**
+    - Settings contain the section "Merchant → category rules" with the list of rules, a "Search rules…" field (searches both merchant and category), adding a rule and an ✕ button to delete.
+    - Adding a rule for a merchant that already has one overwrites its category.
+    - An empty merchant is not saved and "Fill in both the merchant and the category." is shown.
+
+- **3.5 The user can change the category directly in the payment list.**
+  - **Acceptance criteria:**
+    - Picking a category in a payment row saves the change immediately; 3.3 applies as well.
+    - The month summary and the number of uncategorised payments are recalculated without reloading the page.
+
+**4. Monthly overview**
+
+- **4.1 The user sees the month summary.**
+  - **Acceptance criteria:**
+    - The Overview screen has the same month picker and summary as the Payments screen and the numbers are the same on both.
+
+- **4.2 The user sees spending by category.**
+  - **Acceptance criteria:**
+    - Categories with a non-zero amount are sorted from the largest. Each shows its icon, name, share of the month's spending to one decimal place ("23.4%"), the amount and a bar proportional to the largest category.
+    - Uncategorised payments are in the last row "Uncategorised".
+    - If the month has no spending, "No spending this month." is shown.
+    - If there were own transfers in the month, below the list is "Own transfers (e.g. to Revolut) this month: €X. They are not counted as spending."
+
+- **4.3 The user sees the payments of one category.**
+  - **Acceptance criteria:**
+    - Tapping a category expands its payments in the month (date, merchant, amount); another tap collapses them.
+    - The sum of the expanded payments equals the category amount.
+
+- **4.4 The user sees a table by month.**
+  - **Acceptance criteria:**
+    - The rows are: each category, "Uncategorised", "Total spending", "Income" and "Balance". The columns are: each month with data (short name, e.g. "Nov") and "Total".
+    - An empty cell shows "–".
+    - In every column: sum of categories + "Uncategorised" = "Total spending".
+    - On the phone the table scrolls sideways.
+
+**5. Statement check**
+
+- **5.1 The user can upload a bank statement.**
+  - **Acceptance criteria:**
+    - Supported are PDF statements from Slovenská sporiteľňa and Revolut and CSV with the columns `date;amount;description` (separator `;` or tab, date `YYYY-MM-DD` or `D.M.YYYY`, negative amount = spending). Invalid CSV rows are skipped.
+    - Any other PDF shows "I don't recognise this statement. Supported are Slovenská sporiteľňa and Revolut (PDF), or CSV with the columns date;amount;description."
+    - A statement without payments shows "No payments found in the statement."
+    - A file larger than 20 MB is not uploaded and "The file is too large (max 20 MB)." is shown.
+    - Uploading a statement changes nothing until the user presses "Save changes".
+
+- **5.2 The app matches the statement with the payments in the app.**
+  - **Acceptance criteria:**
+    - **Matched automatically:** an entry in the app with the same source, the same amount and a date at most 4 days from the statement row. With several options, the closer date wins, then the more similar merchant.
+    - **Is it this payment?** (the user confirms Yes or No): the amount differs by at most €2 or 30 % (whichever is more), the date by at most 3 days, and the merchant is similar or missing in the app.
+    - **Missing in the app:** a statement row without a matching entry. Spending has the suggested category pre-filled and can be ticked; "Select all" and "Clear selection" buttons are available.
+    - **In the app, not in the statement:** unreconciled entries from the statement period that were not matched, with the explanation "It is in the app but not in the statement. Maybe it hasn't been booked yet, or the amount was entered differently."
+    - **Already reconciled:** rows that were reconciled before (same amount, date ±1 day).
+    - So the date in the app does not have to match the statement exactly (the bank often books a payment a day or two later); the app still matches it.
+    - One entry in the app is matched with at most one statement row.
+
+- **5.3 The user can save the result of the check.**
+  - **Acceptance criteria:**
+    - After pressing "Save changes", matched and confirmed entries take the amount, date and merchant from the statement (a different previous merchant is moved to the note) and get ✓.
+    - Ticked missing rows are added with the chosen category and ✓.
+    - Then "Done: X matched, Y added" is shown and the statement is compared again.
+    - If saving fails, nothing changes, not even partly.
+
+- **5.4 The user sees the difference between the statement and the app.**
+  - **Acceptance criteria:**
+    - The card shows "Spending in the statement", "Payments in the app" and "Difference". With zero difference it shows "€0.00 ✓" in green.
+    - Below it are the counts: matched, to confirm, missing in the app, already reconciled.
+    - **Metric:** the statement check for one month (upload, confirm, save) takes less than 15 minutes and ends with a difference of €0.00.
+
+- **5.5 Reconciled payments are not matched again in the next check.**
+  - **Acceptance criteria:**
+    - When the same statement is uploaded again after saving, all rows are in "Already reconciled" and none is in "Missing in the app".
+
+- **5.6 The app recognises transfers between own accounts.**
+  - **Acceptance criteria:**
+    - Settings have the field "Account owner name".
+    - A transfer from the bank to Revolut in this name, and in Revolut a top-up ("Dobitie…") or a payment from this name ("Platba od <name>"), are marked as own transfers. Revolut own transfers are left out of the comparison.
+    - The name is not hard-coded in the app.
+
+**6. Backup**
+
+- **6.1 The user can download a backup.**
+  - **Acceptance criteria:**
+    - "Download backup" in Settings downloads the file `spendly-backup-YYYY-MM-DD.json` with categories, payments, income, rules and the account owner name.
+    - The backup contains neither the password nor the login secret key.
+
+- **6.2 The user can restore data from a backup.**
+  - **Acceptance criteria:**
+    - Before restoring, the app shows the warning "Restoring will replace all current data in the app. Continue?".
+    - After restoring, all totals in the Overview are the same as at the time of the backup and "Data restored" is shown.
+    - Any other file shows "This is not a backup from this app." and the data does not change.
+    - An error in the middle of restoring changes nothing.
+    - After restoring, the user stays logged in.
+
+**7. App on the phone and on the server**
+
+- **7.1 The user can add the app to the phone's home screen.**
+  - **Acceptance criteria:**
+    - The app can be added to the home screen with the name "Spendly" and an icon; it opens without the browser bar.
+    - At a width of 360 px everything is usable: the bottom bar Payments · Overview · Statement, ⚙️ Settings top right and "+" on the Payments screen.
+    - The app adapts to the phone's light and dark mode.
+
+- **7.2 The app opens quickly even with a weak signal.**
+  - **Acceptance criteria:**
+    - After the first visit, the app's files (HTML, CSS, JS, icons) load from the device's storage.
+    - Data is always loaded from the server, never stale from the device's storage.
+
+- **7.3 The app runs on the internet and data is not lost.**
+  - **Acceptance criteria:**
+    - The app is available on its own domain over `https://` with a valid certificate; `http://` redirects to `https://`.
+    - After the app is updated on the server, all data and the login remain.
+    - The server does not start without a password set.
+
+### Shared rules
+
+**8. Spending, income and own transfers**
+
+- **8.1 The app calculates the spending, income and balance of a month in one way.**
+  - **Acceptance criteria:**
+    - The month's spending is the sum of payments dated in that month, except own transfers without a category.
+    - An own transfer (moving money between own accounts, e.g. topping up Revolut) does not count as spending while it has no category. If the user gives it a category, it counts.
+    - The month's income is the sum of income dated in that month, except own transfers.
+    - Balance = income − spending.
+    - The Payments and Overview screens show the same numbers.
+
+**9. Amounts and dates**
+
+- **9.1 The app calculates amounts exactly.**
+  - **Acceptance criteria:**
+    - All totals are exact to the cent; a €0.01 difference from rounding never appears.
+    - Amounts are shown as `€1,234.56`, dates as `3 Nov 2026` and months as `November 2026`.
+
+## Constraints
+
+**1. Technologies**
+
+- The app will be built with Node.js, Express and an SQLite database; the frontend will be plain HTML, CSS and JavaScript.
+
+**2. Platform and PWA**
+
+- The app will be available in a web browser (current Chrome, Safari on iOS, Firefox).
+- On supported devices it can be added to the home screen and used as a PWA.
+
+**3. Supported screens**
+
+- The interface will be designed mainly for phones and touch (from 360 px wide).
+- The app will also be usable on a computer.
+
+**4. Internet connection**
+
+- Logging in, adding and reading data will require an internet connection.
+- Offline only the app itself opens; offline logging will not be supported.
+
+**5. Interface language and currency**
+
+- The whole interface, including error messages, will be in English.
+- All amounts will be in euros.
+
+**6. Deployment and privacy**
+
+- The app will run on a server on its own domain over HTTPS.
+- The password will be set in the server configuration.
+- Real bank data will not be in the repository; development data will be made up.
+
+## Out of scope
+
+- **Charts:** The monthly overview with a table answers the main question without charts; charts are the next step after the first version.
+- **Multiple users and registration:** The app is used by one person with one password.
+- **Changing the password in the app:** The password is changed in the server configuration.
+- **Direct connection to the bank:** Bank data gets into the app only by uploading a statement.
+- **Other banks as PDF:** Only PDF statements from Slovenská sporiteľňa and Revolut are supported; other banks through CSV.
+- **Multiple currencies:** All amounts are in euros.
+- **Other interface languages:** The first version is in English only.
+- **Budgets and alerts:** The app will not track spending limits or send alerts.
+- **Offline logging:** Adding and editing data without internet will not be supported.
+- **Native iOS and Android apps:** The first version is a web app with PWA support.
+- **Excel export and notifications:** Not part of the first version.
+
+## Decided questions
+
+| Question | Decision |
+|---|---|
+| What if the amount differs when matching? | It goes to "Is it this payment?" and must be confirmed. After confirming, the amount from the statement applies, because that is what the bank booked. |
+| Can a category with payments be deleted? | No, the payments must first be moved to another category, so that no payment loses its category by mistake. |
+| What happens to payments when a category is renamed? | They are renamed with it, and so are the rules. |
+| Where does the first data come from? | A new installation has only the default categories. Real data gets into the app by logging it, by the statement check or by restoring a backup. |
+| How is an own transfer recognised in a statement? | By the account owner name from Settings, not by a name written in the code. |
+| Is the number of payments or categories limited? | No. Only the size of the uploaded statement is limited (20 MB). |
+| How long does the login last? | 90 days, then the password must be entered again. |
+| The statements are in Slovak. Does the app understand them? | Yes. The app's interface is in English, but it reads Slovak statements from Slovenská sporiteľňa and Revolut. |
+
+## Open questions
+
+None at the moment.
