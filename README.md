@@ -9,6 +9,7 @@ School project. The app runs in the browser and can be added to the phone's home
 | [project.md](project.md) | Background: the problem, users, MVP, what is left out, technologies, initiative, epics and user stories |
 | [SPEC.md](SPEC.md) | Requirements: features with acceptance criteria (feature numbers like *5.2* come from here) |
 | [DESIGN.md](DESIGN.md) | Technical design: architecture, data, rules, API, screens, tests, implementation steps, risks |
+| [CLAUDE.md](CLAUDE.md) | Rules for the AI agents that build the project |
 
 ## Features
 
