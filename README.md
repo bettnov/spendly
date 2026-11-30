@@ -1,36 +1,40 @@
 # Spendly
 
-A simple web app for tracking my personal spending. It helps me see how much I spend and on what, and once a month check my entries against my bank statement.
+A personal web app for tracking spending. I log payments and income as they happen, the app sorts them into categories and shows me how much I spent and on what. Once a month I upload my bank statement and the app checks it against my entries.
 
-School project. The app runs in the browser and can also be used on a phone. The app's interface is in English.
+School project. The app runs in the browser and can be added to the phone's home screen as a PWA. The interface is in English.
 
-## What the app does
+| Document | What it contains |
+|---|---|
+| [project.md](project.md) | Background: the problem, users, MVP, what is left out, technologies, initiative, epics and user stories |
+| [SPEC.md](SPEC.md) | Requirements: features with acceptance criteria (feature numbers like *5.2* come from here) |
+| [DESIGN.md](DESIGN.md) | Technical design: architecture, data, rules, API, screens, tests, implementation steps, risks |
 
-- logging payments and income,
-- sorting payments into categories,
-- monthly spending overview,
-- comparing entries with a bank statement,
-- data backup.
+## Features
 
-## Documents
+- **Login** – a single password, the login lasts 90 days.
+- **Payments and income** – add, edit and delete, browse month by month, change the date of a payment.
+- **Categories** – my own categories with emoji; the app suggests a category from the merchant and learns from my corrections.
+- **Monthly overview** – spending, income and balance, totals per category and a category × month table.
+- **Statement check** – upload a CSV or a PDF statement (Slovenská sporiteľňa, Revolut); the app matches it with my entries even when the date is a few days off, shows what is missing and changes nothing until I confirm.
+- **Backup** – download all data as a file and restore it.
+- **Phone** – install on the home screen, light and dark mode.
 
-- [project.md](project.md) – what the project is about, plus initiative, epics and user stories
-- [SPEC.md](SPEC.md) – what the app must do
-- [DESIGN.md](DESIGN.md) – how the app will be built
-- [CLAUDE.md](CLAUDE.md) – rules for the AI agents
+## Tech stack
 
-## How it is built
+| Part | Technology |
+|---|---|
+| Server | Node.js, Express, MVC |
+| Database | SQLite |
+| Frontend | HTML, CSS and plain JavaScript, PWA |
+| PDF statements | pdf.js |
+| Tests | `node:test` |
+| Deployment | Docker, reverse proxy with HTTPS |
 
-The app is built step by step following the lectures: first the documents (project.md, SPEC.md, DESIGN.md), then coding step by step with AI agents, and finally verification against the acceptance criteria.
+## Status
 
-## Technologies
-
-Node.js, Express, SQLite and plain JavaScript.
-
-## Running the app
-
-The app is still being built. Setup instructions will be added once it is finished.
+The documents are finished and the app is being built step by step following DESIGN.md. Instructions for running the app will be added once it is ready.
 
 ## Privacy
 
-The repository contains no real bank data. My own data can be loaded into the app through Settings → Restore from backup.
+The repository contains no real bank data; the demo data is made up. My own data gets into the app through Settings → Restore from backup.

@@ -13,7 +13,7 @@ This document describes how I will build the Spendly app: what parts it consists
 
 **How to use this document:**
 - If this design and SPEC.md disagree, SPEC.md wins.
-- **MUST** is mandatory. **SHOULD** may be skipped, but only with a written reason.
+- **MUST** marks a requirement.
 - This document is the input for the `/implement DESIGN.md <step>` pipeline (`.claude/skills/implement`). The steps are in section 13, the check commands in section 12.2.
 - The app's interface and all names in the code are in English. Texts in double quotes are exact texts from SPEC.md. Texts in „Slovak quotes“ are what the bank statements contain; the parsers look for them, so they stay in Slovak.
 
@@ -57,15 +57,15 @@ The frontend is split in a similar way: `api.js` talks to the server, `views/*` 
 | I need | I will use | Why this one |
 |---|---|---|
 | server and API | Node.js 22 + Express 5 | one language on server and frontend, a small well-known framework |
-| a database | SQLite via the built-in `node:sqlite` | a single file, no extra service on the server, no library needed |
+| a database | SQLite | a single file, no extra service on the server |
 | screens | HTML, CSS, plain JavaScript (ES modules) | the app is small, no framework or build needed |
-| reading PDFs | `pdfjs-dist` (legacy build) | reliably extracts text from PDF statements in Node |
+| reading PDFs | `pdf.js` | extracts text from PDF statements |
 | tests | `node:test` | part of Node, no extra tool |
 | running on the server | Docker + docker-compose | same environment locally and on the server, data in a volume |
 | HTTPS | Caddy | sets up the certificate and the HTTP redirect by itself |
 | phone | PWA (manifest + service worker) | install on the home screen without an app store |
 
-The frontend uses no library and no bundler. Scripts are loaded with `<script type="module">`.
+The frontend uses no framework, library or build step.
 
 ## 4. Data
 
@@ -122,58 +122,16 @@ incomes      (no relations)
 settings     (key → value)
 ```
 
-### 4.3 Schema (`src/db/schema.sql`)
+### 4.3 Database constraints
 
-The schema runs on every start (`CREATE … IF NOT EXISTS`), so running it again breaks nothing.
+- Amounts are positive whole numbers (cents). No column stores a decimal number.
+- A category that is used by a payment cannot be deleted. Deleting a category deletes its rules.
+- Category names and rule patterns are unique.
+- `source` is one of `bank`, `revolut`, `cash`.
+- `reconciled` and `own_transfer` are 0 or 1.
+- Dates are indexed, because every screen filters by month.
+- The tables are created on every start if they do not exist yet, so starting the app again breaks nothing.
 
-```sql
-PRAGMA journal_mode = WAL;
-PRAGMA foreign_keys = ON;
-
-CREATE TABLE IF NOT EXISTS categories (
-  id        INTEGER PRIMARY KEY AUTOINCREMENT,
-  name      TEXT    NOT NULL UNIQUE,
-  position  INTEGER NOT NULL DEFAULT 0
-);
-
-CREATE TABLE IF NOT EXISTS payments (
-  id            INTEGER PRIMARY KEY AUTOINCREMENT,
-  date          TEXT    NOT NULL,
-  amount_c      INTEGER NOT NULL CHECK (amount_c > 0),
-  merchant      TEXT    NOT NULL DEFAULT '',
-  note          TEXT    NOT NULL DEFAULT '',
-  category_id   INTEGER NULL REFERENCES categories(id) ON DELETE RESTRICT,
-  source        TEXT    NOT NULL DEFAULT 'bank' CHECK (source IN ('bank','revolut','cash')),
-  reconciled    INTEGER NOT NULL DEFAULT 0 CHECK (reconciled IN (0,1)),
-  own_transfer  INTEGER NOT NULL DEFAULT 0 CHECK (own_transfer IN (0,1)),
-  created_at    TEXT    NOT NULL DEFAULT (datetime('now'))
-);
-CREATE INDEX IF NOT EXISTS payments_date     ON payments(date);
-CREATE INDEX IF NOT EXISTS payments_category ON payments(category_id);
-
-CREATE TABLE IF NOT EXISTS incomes (
-  id            INTEGER PRIMARY KEY AUTOINCREMENT,
-  date          TEXT    NOT NULL,
-  amount_c      INTEGER NOT NULL CHECK (amount_c > 0),
-  merchant      TEXT    NOT NULL DEFAULT '',
-  note          TEXT    NOT NULL DEFAULT '',
-  source        TEXT    NOT NULL DEFAULT 'bank' CHECK (source IN ('bank','revolut','cash')),
-  reconciled    INTEGER NOT NULL DEFAULT 0 CHECK (reconciled IN (0,1)),
-  own_transfer  INTEGER NOT NULL DEFAULT 0 CHECK (own_transfer IN (0,1))
-);
-CREATE INDEX IF NOT EXISTS incomes_date ON incomes(date);
-
-CREATE TABLE IF NOT EXISTS rules (
-  id           INTEGER PRIMARY KEY AUTOINCREMENT,
-  pattern      TEXT    NOT NULL UNIQUE,
-  category_id  INTEGER NOT NULL REFERENCES categories(id) ON DELETE CASCADE
-);
-
-CREATE TABLE IF NOT EXISTS settings (
-  key    TEXT PRIMARY KEY,
-  value  TEXT
-);
-```
 ### 4.4 Derived values
 
 These values are not stored; they are calculated from the tables.
@@ -196,17 +154,17 @@ These values are not stored; they are calculated from the tables.
 
 Every rule has a label (M1, R2, C4 …) so tests and reviews can refer to it.
 
-### 5.1 Money and dates (`src/lib/money.js`, `src/lib/date.js`)
+### 5.1 Money and dates (`src/lib/`)
 
-- **M1.** `parseAmount(x)`: accepts a number or text. Removes spaces (including non-breaking ones), turns `,` into `.`. Must match `^-?\d{1,9}(\.\d{1,2})?$` (a number is first converted with `String(x)`). Returns `Math.abs(Math.round(Number(s)*100))`. If the result is ≤ 0, the regex doesn't match or there are more than 2 decimal places → error `INVALID_AMOUNT` "Amount must be a positive number." (SPEC 2.1).
-- **M2.** `isDate(s)`: `^\d{4}-\d{2}-\d{2}$` and `new Date(s+'T12:00:00Z').toISOString().slice(0,10) === s` (rejects `2026-02-30`). Otherwise `INVALID_DATE` "Invalid date."
-- **M3.** `isMonth(s)`: `^\d{4}-(0[1-9]|1[0-2])$`.
+- **M1.** `parseAmount(x)` accepts a number or text with a dot or a comma and optional spaces ("12.5", "12,50", "1 234,56"). It returns whole cents. A negative amount becomes positive. Zero, empty, not a number or more than 2 decimal places → `INVALID_AMOUNT` "Amount must be a positive number." (SPEC 2.1).
+- **M2.** `isDate(s)` accepts only real dates in the form `YYYY-MM-DD` (rejects `2026-02-30`). Otherwise `INVALID_DATE` "Invalid date."
+- **M3.** `isMonth(s)` accepts `YYYY-MM`.
 
-### 5.2 Text (`src/lib/text.js`)
+### 5.2 Text (`src/lib/`)
 
-- **X1.** `norm(s)`: NFD, strip diacritics, lowercase, replace everything except `[a-z0-9]` with a space, collapse spaces, trim.
-- **X2.** `similarity(a, b)` from 0 to 1: sets of words longer than 1 character from `norm`. For each word of A add 1 if it is in B. Otherwise add 0.7 if B has a word where both have more than 3 characters and one is the start of the other. Result `min(1, k / min(|A|, |B|))`. Empty set → 0.
-- **X3.** `daysBetween(a, b)`: absolute number of days between two dates.
+- **X1.** `norm(s)` makes text comparable: lowercase, no diacritics, only letters and digits separated by single spaces.
+- **X2.** `similarity(a, b)` returns a number from 0 to 1 that says how many words two merchants share. Words that are the start of each other count a little less than equal words.
+- **X3.** `daysBetween(a, b)` returns the number of days between two dates.
 
 ### 5.3 Categories (`CategoryModel`, `categoriesController`)
 
@@ -218,19 +176,19 @@ Every rule has a label (M1, R2, C4 …) so tests and reviews can refer to it.
 
 ### 5.4 Category suggestion and learning (`RuleModel`, `services/categorize.js`)
 
-- **R1.** `suggest(merchant)` → `category_id` or `null`. `n = norm(merchant)`; if empty → `null`. A rule matches if `(' '+n+' ').includes(' '+pattern+' ')` **or** (`pattern.length ≥ 5` and `n.startsWith(pattern)`). The longest pattern wins; with equal length, the lower `id` (SPEC 3.2).
-- **R2.** `learn(merchant, category_id)`: if `norm(merchant)` is not empty and the category is not `null` → `INSERT … ON CONFLICT(pattern) DO UPDATE SET category_id = excluded.category_id`. Called in `PUT /api/payments/:id` when the category changed and the payment has a merchant (SPEC 3.3).
+- **R1.** `suggest(merchant)` → `category_id` or `null`. `n = norm(merchant)`; if empty → `null`. A rule matches if its pattern appears in the normalised merchant as whole words, or if a longer pattern is the start of it. The longest matching pattern wins (SPEC 3.2).
+- **R2.** `learn(merchant, category_id)`: if `norm(merchant)` is not empty and the category is not `null` → create the rule or overwrite the category of the existing one. Called in `PUT /api/payments/:id` when the category changed and the payment has a merchant (SPEC 3.3).
 - **R3.** `POST /api/rules { pattern, category_id }`: `pattern = norm(pattern)`. Empty pattern or non-existent category → 400 `INVALID_RULE` "Fill in both the merchant and the category." An existing pattern is overwritten (SPEC 3.4).
 - **R4.** `deriveFromHistory()` (SPEC 3.3), from payments with a category and a merchant:
-  - (a) for each **first word** of `norm(merchant)` with at least 2 characters, that is not only digits and has a **single** category across all payments → rule `first word → category`;
+  - (a) for each **first word** of the merchant that is not just a number and always has the **same** category → rule `first word → category`;
   - (b) for each whole `norm(merchant)` whose first word was not used in (a) → rule `whole merchant → most frequent category`.
-  - Inserted with `INSERT OR IGNORE`.
+  - Existing rules are never overwritten.
 
 ### 5.5 Payments and income
 
-- **P1.** Create a payment: `amount` (M1), `date` (M2), `merchant` and `note` (trimmed, max 200 characters), `category_id` (`null` or an existing id, otherwise 400 `CATEGORY_NOT_FOUND`), `source` ∈ {bank, revolut, cash} (any other value → `bank`).
+- **P1.** Create a payment: `amount` (M1), `date` (M2), `merchant` and `note` (trimmed), `category_id` (`null` or an existing id, otherwise 400 `CATEGORY_NOT_FOUND`), `source` ∈ {bank, revolut, cash} (any other value → `bank`).
   - If `category_id` is missing and the merchant is not empty → `category_id = suggest(merchant)` (SPEC 2.1).
-  - `own_transfer = 1` if the normalised note contains `own account`.
+  - `own_transfer = 1` if the note contains "own account" (SPEC 2.1).
   - `reconciled = 0`. Response `201 { id, category_id }`.
 - **P2.** Editing a payment is partial: missing fields stay as they are. Validation as in P1. `own_transfer` changes only if it is in the body. If the category changed and the merchant is not empty → R2. Non-existent id → 404 `NOT_FOUND`.
 - **P3.** Delete: 204. Non-existent id → 404.
@@ -247,32 +205,23 @@ Every rule has a label (M1, R2, C4 …) so tests and reviews can refer to it.
 
 `readStatement(buffer, fileName, ownerName)` → `{ source, rows: [{ date, amount_c, merchant, own_transfer }] }`. `amount_c` is signed: negative = spending, positive = income.
 
-- **V1. CSV** (by the `.csv` extension, case-insensitive) → `parseCsv`, `source = 'bank'`. Rows are split by `/\r?\n/`, columns by `;` or tab, at least 3 columns. Date `YYYY-MM-DD` or `D.M.YYYY`, the amount may contain spaces and a comma, merchant = the remaining columns joined with a space. Invalid rows (including the header) are skipped.
-- **V2. PDF to text:** for each page `getTextContent()`. Items are grouped into lines by vertical position (`transform[5]`, tolerance 2.5), lines are sorted top to bottom, items in a line left to right and joined with a space.
-- **V3. Recognising the bank** `detectBank(text)`: `/Revolut Bank/i` or `/Výpis transakcií/` → `revolut`. `/Slovenská sporiteľňa|SLSP|Výpis z Účtu/i` → `bank`. Otherwise 400 `UNKNOWN_STATEMENT` "I don't recognise this statement. Supported are Slovenská sporiteľňa and Revolut (PDF), or CSV with the columns date;amount;description." No rows → 400 `EMPTY_STATEMENT` "No payments found in the statement." File larger than 20 MB → 413 `FILE_TOO_LARGE` "The file is too large (max 20 MB)." (SPEC 5.1).
-- **V4. Slovenská sporiteľňa** `parseSlsp(text, ownerName)`:
-  - Repeating page parts are removed from the text: the page header (`č. N/YYYY - Strana X/Y`), the line with the account number and period, the table header, the footer with contacts and everything from „Vklad podliehajúci ochrane vkladov“. Spaces are collapsed.
-  - A transaction starts with two dates `DD.MM.YYYY DD.MM.YYYY` (value date and booking date). The transaction date is the first one.
-  - At the end of the block are two amounts in the format `1 234,56`: the transaction amount (with a `-` sign for spending) and the balance.
-  - Merchant = the name after „Názov protiúčtu:“ (up to VS/SS/KS/Referencia). If missing, the name after the card number („Č. k.“) before the date. Otherwise the text after „Platba kartou / Výber kartou / Návrat tovaru / Poplatok“. If nothing, the first 60 characters of the block.
-  - Own transfer ⇔ the block contains `REVOLT21` (transfer to Revolut) and the counterparty name after `norm` equals the `owner_name` setting (word order doesn't matter). Empty setting → no own transfer.
-- **V5. Revolut** `parseRevolut(text, ownerName)`:
-  - The statement intro (from „Vlastný výpis“ to „Vygenerované D. M. YYYY“), the table header and the „Spolu …“ rows are removed. Spaces are collapsed.
-  - Transaction: `D. M. YYYY <merchant> <5 amounts in the format -1 234,56€>` (money movement, balance, withheld tax, other taxes, fees). The transaction amount is the first one.
-  - The Revolut category is removed from the end of the merchant („Predajca“, „Dobiť účet“, „Iné“).
-  - Own transfer ⇔ the merchant starts with „Dobitie“ or „Platba od <owner_name>“ (after `norm`).
-- **V6.** Amounts from the text are converted straight to cents (`"1 234,56"` → 123456), without a decimal number.
-- **V7.** The parsers work on **text**, not on the PDF, so they can be tested without PDF files. No name may be hard-coded (SPEC 5.6).
+- **V1. CSV** (by the `.csv` extension) has the columns `date;amount;description`, separated by `;` or a tab. The date is `YYYY-MM-DD` or `D.M.YYYY`. Invalid rows (including a header) are skipped.
+- **V2. PDF** is first turned into text lines with `pdf.js`. Then the bank is detected (`detectBank`): Revolut statements by the name "Revolut Bank", Slovenská sporiteľňa statements by the bank name in the header. Anything else → 400 `UNKNOWN_STATEMENT` "I don't recognise this statement. Supported are Slovenská sporiteľňa and Revolut (PDF), or CSV with the columns date;amount;description."
+- **V3.** No rows found → 400 `EMPTY_STATEMENT` "No payments found in the statement." File larger than 20 MB → 413 `FILE_TOO_LARGE` "The file is too large (max 20 MB)." (SPEC 5.1).
+- **V4. Slovenská sporiteľňa** (`parseSlsp`): every transaction has a date, a description with the counterparty name, the amount and the balance. The merchant is the counterparty name, or the shop name for card payments. A transfer is an own transfer if it goes to Revolut and the counterparty name matches the account owner name from Settings (word order and diacritics do not matter). With an empty owner name no transfer is recognised as own.
+- **V5. Revolut** (`parseRevolut`): every transaction has a date, a description and the amount. A top-up ("Dobitie…") or a payment from the account owner ("Platba od <owner name>") is an own transfer.
+- **V6.** Amounts are converted to cents from the text, without decimal numbers.
+- **V7.** The parsers work on **text**, not on the PDF, so they can be tested without PDF files. No name is hard-coded (SPEC 5.6). If a bank changes its layout, only its parser has to change.
 
 ### 5.8 Comparing with the statement (`services/matching.js`)
 
 `compare(db, source, rows)` → `{ source, from, to, rows: [...], extra: [...], statementTotal_c, counts }`. It **writes nothing** to the database (SPEC 5.1).
 
-- **C1.** Candidates: payments and income of the given `source` dated within `[from − 6 days, to + 6 days]`. Revolut rows with `own_transfer = true` are left out completely.
+- **C1.** Candidates: payments and income of the given `source` dated in the statement period or a few days around it. Revolut rows with `own_transfer = true` are left out completely.
 - **C2.** A row with `amount_c < 0` looks among payments, otherwise among income. `abs = |amount_c|`.
-- **C3. Match:** an unreconciled candidate, `amount_c == abs`, `daysBetween ≤ 4`. All pairs are sorted by `daysBetween` ascending and `similarity` descending (a candidate without a merchant has similarity 0.4). They are assigned in order, each row and each candidate at most once. `state = 'match'` (SPEC 5.2).
-- **C4. Possible match:** for the remaining rows, an unreconciled unused candidate, `|amount_c − abs| ≤ max(200, round(abs × 0.3))`, `daysBetween ≤ 3` and (`similarity ≥ 0.3` or a candidate without a merchant, which then has similarity 0.3). Sorted by `similarity` descending, amount difference ascending, `daysBetween` ascending, then assigned in order. `state = 'possible'`.
-- **C5. Already reconciled:** for the remaining rows, the first reconciled unused candidate with `amount_c == abs` and `daysBetween ≤ 1`. `state = 'already'` (SPEC 5.5).
+- **C3. Match:** an unreconciled candidate, the same amount and a date at most 4 days apart. The closest date wins, then the more similar merchant; each row and each candidate is used at most once. `state = 'match'` (SPEC 5.2).
+- **C4. Possible match:** for the remaining rows, an unreconciled unused candidate, the amount differs by at most €2 or 30 % (whichever is more), the date by at most 3 days, and the merchant is similar or missing in the app. The most similar merchant wins, then the smaller amount difference. `state = 'possible'`.
+- **C5. Already reconciled:** for the remaining rows, the first reconciled unused candidate with the same amount and a date at most 1 day apart. `state = 'already'` (SPEC 5.5).
 - **C6. Missing:** otherwise `state = 'missing'` and `suggested_category_id = suggest(merchant)` for spending that is not an own transfer, otherwise `null`.
 - **C7. Extra:** unreconciled unused candidates dated within `[from, to]`.
 - **C8.** `statementTotal_c` = Σ `abs` of spending in the statement, except Revolut own transfers.
@@ -282,35 +231,21 @@ Every rule has a label (M1, R2, C4 …) so tests and reviews can refer to it.
 
 `POST /api/statement/confirm { source, items: [...] }` → `{ matched, added }` (SPEC 5.3). All in **one transaction**.
 
-- **C10.** `{ action: 'match', type: 'payment' | 'income', id, row }`: sets `amount_c = |row.amount_c|`, `date` and `merchant` from the row and `reconciled = 1`. If the previous merchant was not empty, `similarity(previous, row.merchant) < 0.5` and their `norm` differ → note = previous merchant (+ " – " + previous note, if any). A payment without a category gets `suggest(row.merchant)`. A non-existent id is skipped.
+- **C10.** `{ action: 'match', type: 'payment' | 'income', id, row }`: sets `amount_c = |row.amount_c|`, `date` and `merchant` from the row and `reconciled = 1`. If the previous merchant was not empty, the new merchant is clearly different → note = previous merchant (+ " – " + previous note, if any). A payment without a category gets `suggest(row.merchant)`. A non-existent id is skipped.
 - **C11.** `{ action: 'add', row, category_id }`: spending → a new payment (`source` from the request, `reconciled = 1`, `own_transfer = row.own_transfer`, for an own transfer the note "transfer to own account"). Income → a new income the same way.
 - **C12.** `{ action: 'mark', type, id }`: only `reconciled = 1`.
 - **C13.** `row` from the client MUST be validated again (M1, M2). An invalid item → 400 and the whole transaction is rolled back.
 
 ### 5.10 Backup (`services/backup.js`)
 
-- **Z1.** `GET /api/backup` returns the file `spendly-backup-YYYY-MM-DD.json` (`Content-Disposition: attachment`):
-  ```json
-  {
-    "version": 1,
-    "created_at": "…",
-    "categories": [{ "name": "🛒 Groceries", "position": 0 }],
-    "payments":   [{ "date": "2026-11-03", "amount": 12.5, "merchant": "Billa", "note": "", "category": "🛒 Groceries", "source": "bank", "reconciled": true, "own_transfer": false }],
-    "incomes":    [{ "date": "…", "amount": 0, "merchant": "", "note": "", "source": "bank", "reconciled": false, "own_transfer": false }],
-    "rules":      [{ "pattern": "billa", "category": "🛒 Groceries" }],
-    "settings": { "owner_name": "Jana Nováková" }
-  }
-  ```
-  Categories are given by **name** and amounts in **euros**, so the file is readable without the database. The backup **never** contains `secret` (SPEC 6.1).
+- **Z1.** `GET /api/backup` returns the JSON file `spendly-backup-YYYY-MM-DD.json` with a `version` (1), the creation time, and the lists `categories`, `payments`, `incomes`, `rules` and the `settings` (`owner_name`). Payments and rules refer to a category by its **name**, and amounts are in **euros**, so the file is readable without the database. The backup **never** contains `secret` (SPEC 6.1).
 - **Z2.** `POST /api/restore` (limit 20 MB): if `version !== 1` or `payments` is not an array → 400 `INVALID_BACKUP` "This is not a backup from this app." In one transaction:
   1. delete `payments`, `incomes`, `rules`, `categories`;
   2. insert the categories;
-  3. insert the payments with `category_id` by name (unknown name → the category is created at the end of the order), `amount_c = Math.round(amount × 100)`;
+  3. insert the payments, matching categories by name (an unknown name creates the category at the end of the order) and converting amounts to cents;
   4. insert the income;
-  5. insert the rules (`INSERT OR IGNORE`, unknown category → skip);
+  5. insert the rules (a rule with an unknown category is skipped);
   6. set `owner_name` if it is in the backup.
-
-  Restore also accepts a backup with Slovak keys (`verzia`, `kategorie` with `nazov`/`poradie`, `platby`, `prijmy`, `pravidla` with `vzor`, `nastavenia.meno_majitela`; `datum`, `suma`, `popis`, `poznamka`, `kategoria`, `zdroj` with `banka`/`hotovost`, `odsuhlasene`, `vlastny`). It maps them to the English names above before step 1.
 
   Any error → nothing changes (SPEC 6.2). `secret` stays, so the login remains valid after restoring.
 
@@ -320,10 +255,9 @@ Every rule has a label (M1, R2, C4 …) so tests and reviews can refer to it.
 
 ### 5.12 Concurrent requests
 
-The app is used by one person, so concurrent edits are rare. Still:
+The app is used by one person, so concurrent edits are rare.
 
-- Operations that change several rows (category order, confirming the check, restoring a backup) run in a transaction (`tx(db, fn)`).
-- `node:sqlite` is synchronous, so one transaction never interleaves with another request.
+- Operations that change several rows (category order, confirming the check, restoring a backup) run in one database transaction.
 - With two edits of the same payment, the last one wins.
 
 ## 6. Login and security
@@ -340,30 +274,27 @@ Only I use the app, so there are no roles. There is only a difference between lo
 
 ### 6.2 How login works
 
-1. The password is in the `APP_PASSWORD` environment variable. The server compares it with `crypto.timingSafeEqual` over an HMAC of both values.
-2. With the correct password it sets the cookie `sess=<exp>.<sig>; HttpOnly; SameSite=Lax; Path=/; Max-Age=7776000` (90 days). In production also `Secure`.
-3. `sig` is the HMAC-SHA256 of `exp`. The secret key is in the `settings` table under `secret` (32 random bytes as hex) and is created on the first start. That is why the login survives a restart (1.2).
-4. The cookie is valid if `exp > Date.now()` and the signature matches (`timingSafeEqual`).
-5. The `requireAuth` middleware MUST be registered before all protected routes (1.1). Hiding things in the UI is not enough.
-6. On any 401 response, the frontend shows the login screen.
-7. Logging out sends the cookie with `Max-Age=0` (1.3).
-8. Outside production the default password is `demo` and the server prints a warning. With `NODE_ENV=production` and no `APP_PASSWORD`, the server exits with an error (7.3).
+1. The password is set in the server configuration (`APP_PASSWORD`).
+2. With the correct password the server sets a signed cookie that lasts 90 days. It is `HttpOnly` and `SameSite=Lax`, and in production also `Secure`.
+3. The cookie is signed with a secret key that is stored in the database and created on the first start. That is why the login survives a restart (1.2).
+4. A protected route checks the signature and the expiry of the cookie. The check MUST run before all protected routes (1.1); hiding things in the UI is not enough.
+5. On any 401 response, the frontend shows the login screen.
+6. Logging out clears the cookie (1.3).
+7. Outside production a default password is used and the server prints a warning. In production the server does not start without `APP_PASSWORD` (7.3).
 
 ### 6.3 Attempt limit (1.4)
 
-- An in-memory map `ip → { n, t }`. If `n ≥ 5` and less than 60 s passed since the last attempt → 429 `TOO_MANY_ATTEMPTS`.
-- A wrong password increases `n` and sets `t = now`. A correct password deletes the entry.
-- In production `app.set('trust proxy', 1)`, so the server behind Caddy sees the real IP.
+- The server counts failed logins per IP address in memory. After 5 wrong attempts within a minute, every further attempt returns 429 `TOO_MANY_ATTEMPTS`, even with the correct password. After a minute the counter resets.
+- In production the server trusts the reverse proxy for the client address.
 
 ### 6.4 Other protection
 
-- SQL only through prepared statements (`db.prepare(...).run(?)`), never built from input text.
-- User texts are inserted in the frontend with `textContent`, never with `innerHTML` (protection against XSS from statement merchants).
-- CSRF: `SameSite=Lax`, and changes only go through `POST/PUT/DELETE`. The server SHOULD check `Content-Type` (`application/json` or `application/octet-stream`) and the `Origin` header when present.
-- Headers `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: same-origin`, `x-powered-by` disabled.
-- Request body at most 20 MB.
-- The password is never written to logs. `secret` is in no response and not in the backup.
+- SQL only through prepared statements, never built from input text.
+- User texts are shown in the frontend as plain text, never as HTML (protection against XSS from statement merchants).
+- The cookie is `SameSite=Lax` and data changes only go through `POST`, `PUT` and `DELETE`.
+- The password and `secret` never appear in logs, responses or the backup.
 - Error responses contain no stack trace.
+- The request size is limited (20 MB, for statements and backups).
 - `.env`, `data/` and `*.db` are in `.gitignore`.
 
 ## 7. API
@@ -422,7 +353,7 @@ Everything is JSON, except uploading a statement (raw bytes) and downloading a b
 
 ### 7.2 Errors
 
-Every error has the shape `{ "error": "<message>", "code": "<CODE>" }`. The classes `ValidationError(code, message, status = 400)` and `NotFound` throw them, and `errorHandler` turns them into a response.
+Every error has the shape `{ "error": "<message>", "code": "<CODE>" }`. Errors are thrown as `ValidationError` or `NotFound` and turned into a response in one place (`errorHandler`).
 
 | Status | Codes |
 |---|---|
@@ -435,11 +366,11 @@ Every error has the shape `{ "error": "<message>", "code": "<CODE>" }`. The clas
 
 ### 7.3 A request's path through the server
 
-1. `express.json({ limit: '20mb' })`; for `/api/statement/upload` `express.raw({ type: '*/*', limit: '20mb' })`.
+1. The body is parsed (JSON, or raw bytes for the statement upload), with a size limit.
 2. Public login routes, then `requireAuth`, then protected routes.
 3. The controller validates input, calls a model or service and returns JSON.
 4. Errors are caught by `errorHandler` (7.2).
-5. Other paths are served by `express.static('public')`.
+5. Other paths serve the static frontend files.
 
 ## 8. Interface
 
@@ -489,7 +420,7 @@ The bottom bar has three tabs: Payments, Overview, Statement. Settings open with
 
 ### 8.3 Look and feel
 
-- Mobile first. On a computer the content is centred, at most ~600 px wide.
+- Mobile first. On a computer the content is centred in a narrower column.
 - Light and dark mode following the system (`prefers-color-scheme`).
 - **Emoji on categories:** every category name starts with an emoji (e.g. "🛒 Groceries", "☕ Eating out / Coffee"). It works as an icon in lists and in the Overview, so categories can be told apart at a glance even on a small screen. The emoji is part of the name (`format.emoji(k)` takes the first word, `format.withoutEmoji(k)` the rest), so no extra column or icon picker is needed.
 - Formats: amount `€1,234.56`, month "November 2026", date in a list "3 Nov".
@@ -497,9 +428,9 @@ The bottom bar has three tabs: Payments, Overview, Statement. Settings open with
 
 ### 8.4 Installing on the phone and offline
 
-- `manifest.webmanifest`: name "Spendly", `display: standalone`, icons 192 and 512 px, theme colour.
-- `sw.js` caches only the app's static files. Requests to `/api/*` are **never** cached; data always comes from the server.
-- With a new version, the cache name in `sw.js` changes.
+- The manifest gives the app its name "Spendly", icons and the standalone look (no browser bar).
+- The service worker caches only the app's static files. Requests to `/api/*` are **never** cached; data always comes from the server.
+- With a new version the cache is replaced.
 
 ## 9. When something goes wrong
 
@@ -523,9 +454,9 @@ server.js                    # reads env, calls createApp(), listen()
 src/
   app.js                     # createApp({dbPath, password, secure, seedDemo})
   routes.js                  # URL → controller, requireAuth
-  db/        index.js (openDb, tx)  schema.sql  seed.js (categories, demo)
+  db/        connection, schema, seed data
   lib/       money.js  date.js  text.js  errors.js
-  middleware/auth.js         # cookie signing, requireAuth, attempt limit
+  middleware/auth.js         # login check, attempt limit
   models/    Category.js  Payment.js  Income.js  Rule.js  Setting.js
   services/  categorize.js  overview.js  statement.js  matching.js  backup.js
   controllers/
@@ -536,17 +467,17 @@ public/
   index.html                 # #view, bottom bar #tabs, #fab
   css/style.css
   js/
-    main.js                  # switching by hash, start, login
-    api.js                   # fetch; 401 → 'logged-out' event; error → Error(error)
+    main.js                  # start, switching between screens
+    api.js                   # calls to the server; a 401 shows the login screen
     state.js                 # categories, month, months, overview
-    format.js                # eur, monthName, shortDate, today, shiftMonth, emoji, withoutEmoji, percent (no DOM, tested)
-    dom.js                   # h(tag, attrs, ...children), modal, toast, confirm
+    format.js                # amount, month and date formatting, emoji helpers (no DOM, tested)
+    dom.js                   # small helpers for building the page, dialogs, messages
     components/              # monthBar, monthSummary, categorySelect, paymentForm, incomeForm, listModal
     views/                   # login, payments, overview, statement, settings
   manifest.webmanifest  sw.js  icon.svg  icon-192.png  icon-512.png
 seed/demo.json               # made-up demo data
-scripts/gen-demo.js          # demo.json generator (fixed seed 42)
-scripts/check.js             # node --check over all .js files
+scripts/gen-demo.js          # demo.json generator
+scripts/check.js             # syntax check of all .js files (npm run lint)
 test/                        # node:test, helpers.js
 deploy/Caddyfile
 Dockerfile  docker-compose.yml  .dockerignore  .env.example  .gitignore  README.md
@@ -564,8 +495,8 @@ They are in `.env`, which is not committed. The repository has the template `.en
 | `PORT` | server port | `3000` |
 | `DATA_DIR` | folder with `spendly.db` | `./data` |
 | `SEED_DEMO` | `1` = demo data on an empty database | `0` |
-| `DOMAIN` | the app's domain for Caddy (`deploy/Caddyfile`); set only on the server | – |
-| `NODE_ENV` | `production` turns on the `Secure` cookie, `trust proxy` and the required password | – |
+| `DOMAIN` | the app's domain for the reverse proxy; set only on the server | – |
+| `NODE_ENV` | `production` turns on the `Secure` cookie and the required password | – |
 
 ### 11.2 Locally
 
@@ -574,35 +505,15 @@ npm ci
 npm run dev
 ```
 
-The app runs at http://localhost:3000 with demo data, password `demo`. The demo data (`seed/demo.json`) is made up: merchants like Billa, Lidl, Shell and the account owner "Jana Nováková". `npm run demo` regenerates it, always the same. My own data gets into the app by restoring a backup in Settings, never through the repository.
+The app runs at http://localhost:3000 with demo data, password `demo`. The demo data (`seed/demo.json`) is made up: merchants like Billa, Lidl, Shell and the account owner "Jane Novak". `npm run demo` regenerates it, always the same. My own data gets into the app by restoring a backup in Settings, never through the repository.
 
 ### 11.3 On the server
 
-- **Dockerfile:** `node:22-alpine`, `npm ci --omit=dev`, `USER node`, `ENV NODE_ENV=production DATA_DIR=/data PORT=3000`, `CMD ["node", "--experimental-sqlite", "server.js"]`, `HEALTHCHECK` on `GET /api/me`.
-- **docker-compose.yml:**
-  ```yaml
-  services:
-    spendly:
-      build: .
-      restart: unless-stopped
-      env_file: .env
-      ports: ["127.0.0.1:3000:3000"]
-      volumes: ["spendly-data:/data"]
-  volumes:
-    spendly-data:
-  ```
-  The container listens only on `127.0.0.1:3000`. Ports 80 and 443 belong to the reverse proxy.
-- **HTTPS** (`deploy/Caddyfile`):
-  ```
-  {$DOMAIN} {
-    encode gzip
-    reverse_proxy 127.0.0.1:3000
-  }
-  ```
-  Caddy gets a Let's Encrypt certificate and redirects HTTP to HTTPS (7.3). The README also has the same setup for nginx (`proxy_pass`, `X-Forwarded-For`, certbot).
-- **DNS:** an A/AAAA record for the domain → the server's IP.
-- **Update:** `git pull && docker compose up -d --build`. The volume stays, so data and the login are kept (7.3).
-- **Database copy:** `docker run --rm -v spendly-data:/d -v $PWD:/b alpine cp /d/spendly.db /b/`.
+- The app runs in a **Docker** container (`Dockerfile`, `docker-compose.yml`). The database lives in a Docker volume, so it survives updates (7.3).
+- The container listens only on `127.0.0.1:3000`. A **reverse proxy** (Caddy, `deploy/Caddyfile`) sits in front of it, serves the app on its own domain over HTTPS and redirects HTTP to HTTPS (7.3).
+- The domain is set only on the server (`DOMAIN`), not in the repository.
+- **Update:** pull the new version and rebuild the container (`docker compose up -d --build`). Data and the login stay.
+- **Backup of the database file:** copy it out of the volume; the in-app backup (Settings) also works.
 
 ## 12. Verification
 
@@ -611,19 +522,19 @@ The app runs at http://localhost:3000 with demo data, password `demo`. The demo 
 1. **Automatically (A):** `npm test`. Unit tests for `lib/`, the parsers, matching, the overview and `format.js`. API tests with `fetch` against the app started on a random port. The database is in memory (`:memory:`) or a temporary file in `os.tmpdir()`, never `./data`. `test/helpers.js` starts the app on port 0, logs in and returns a `fetch` with the cookie.
 2. **Manually (M):** a checklist in the README for things not tested automatically: how the screens look, installing on the phone, deployment.
 
-Tests create their own data. Statement texts are made up and imitate PDF → text output (name "Jana Nováková", merchants Billa, Lidl). No test uses a real statement.
+Tests create their own data. Statement texts are made up and imitate the text of a PDF statement (merchants Billa, Lidl). No test uses a real statement.
 
 ### 12.2 Commands (agents use exactly these, from the repository root)
 
-| Purpose | Command | Note |
-|---|---|---|
-| install | `npm ci` | Node ≥ 22.13 |
-| tests | `npm test` | `node --test --experimental-sqlite test/` |
-| syntax check | `npm run lint` | `node --check` over `src/`, `public/js/`, `server.js` (`scripts/check.js`) |
-| run locally | `npm run dev` | `SEED_DEMO=1 DATA_DIR=./data node --experimental-sqlite server.js` |
-| demo data | `npm run demo` | regenerates `seed/demo.json` |
+| Purpose | Command |
+|---|---|
+| install | `npm ci` |
+| tests | `npm test` |
+| syntax check | `npm run lint` |
+| run locally | `npm run dev` |
+| demo data | `npm run demo` |
 
-Both agents in the pipeline MUST run `npm run lint` and `npm test` before reporting.
+The scripts are defined in `package.json` in step 1. Both agents in the pipeline MUST run `npm run lint` and `npm test` before reporting.
 
 ### 12.3 SPEC features and how they are verified
 
@@ -633,7 +544,7 @@ Both agents in the pipeline MUST run `npm run lint` and `npm test` before report
 |---|---|---|
 | 1.1 | Wrong password 401 "Wrong password."; correct 200 and `Set-Cookie` contains `HttpOnly` and `SameSite=Lax`; every protected GET route without a cookie = 401. | A |
 | 1.2 | Login → a new `createApp` instance over the same DB file → `/api/me` with the cookie = `true`; a cookie with `exp` in the past = `false`. | A |
-| 1.3 | Logout → `Set-Cookie` with `Max-Age=0`. | A |
+| 1.3 | Logout → the login cookie is cleared. | A |
 | 1.4 | 5× wrong password → 6th attempt with the correct password = 429. | A |
 
 **Payments and income**
@@ -674,14 +585,14 @@ Both agents in the pipeline MUST run `npm run lint` and `npm test` before report
 | 5.3 | Confirm → `matched/pridane` and ✓ in the DB; invalid row → 400 and nothing changed. | A |
 | 5.4 | Difference card, "€0.00 ✓". | M |
 | 5.5 | Upload CSV → confirm → upload again → everything `already`, no `missing`. | A |
-| 5.6 | `parseSlsp`/`parseRevolut` on made-up text with the name "Jana Nováková" and the setting `jana novakova`; with an empty name the SLSP transfer is not recognised. No name is hard-coded (checked in review). | A |
+| 5.6 | `parseSlsp`/`parseRevolut` on made-up text with the name "Jane Novak" and the setting `jane novak`; with an empty name the SLSP transfer is not recognised. No name is hard-coded (checked in review). | A |
 
 **Backup**
 
 | Feature | What I check | A / M |
 |---|---|---|
 | 6.1 | The backup doesn't contain `secret`; header with the file name. | A |
-| 6.2 | Backup → changes → restore → `/api/overview` equals the state before the changes; `{version: 2}` → 400; an invalid payment in the middle → 400 and the number of payments is unchanged; decimal amounts (`2.6`) are converted exactly; a backup with Slovak keys is restored the same way. | A |
+| 6.2 | Backup → changes → restore → `/api/overview` equals the state before the changes; `{version: 2}` → 400; an invalid payment in the middle → 400 and the number of payments is unchanged; decimal amounts (`2.6`) are converted exactly | A |
 
 **App on the phone and on the server**
 
@@ -720,13 +631,13 @@ Each step is **one run** of `/implement DESIGN.md <step>`. A run does only its o
 
 | # | Risk | What to do about it |
 |---|---|---|
-| R1 | `node:sqlite` is experimental in Node 22. | Pinned `node:22-alpine`, the `--experimental-sqlite` flag in every command. With Node 24 the flag is simply removed. |
+| R1 | The built-in SQLite module of Node is relatively new. | The Node version is pinned in the Dockerfile. |
 | R2 | The bank changes its PDF format and the parser finds no payments. | A clear `EMPTY_STATEMENT` error; CSV always works; the parsers are isolated in `statement.js`. |
 | R3 | There are no real PDF statements in the repository (personal data). | Unit tests on made-up text; I check them by hand on a real statement. |
-| R4 | Another proxy may already run on ports 80/443 on the server. | Compose doesn't publish 80/443, the app listens only on `127.0.0.1:3000`; the README has both Caddy and nginx. |
+| R4 | Another proxy may already run on ports 80/443 on the server. | Compose doesn't publish 80/443, the app listens only on `127.0.0.1:3000`, so a reverse proxy can be placed in front of it. |
 | R5 | The login attempt limit is in memory and a restart resets it. | Good enough for a single user. |
 | R6 | Matching may pair wrongly (same amount, different merchant). | Possible matches must be confirmed, and nothing is saved without "Save changes". |
 | R7 | One pipeline run over the whole document would be unreadable. | One run = one step (13). |
-| R8 | Backup amounts are decimals in euros (e.g. `2.6`). | `Math.round(amount × 100)` is exact for at most 2 decimal places. |
+| R8 | Backup amounts are decimals in euros (e.g. `2.6`). | Amounts are rounded to whole cents when restoring. |
 
 There are no open technical questions at the moment. Also outside this version: database migrations (the schema is stable), TypeScript and automated browser tests.
