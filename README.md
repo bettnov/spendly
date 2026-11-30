@@ -2,7 +2,7 @@
 
 A personal web app for tracking spending. I log payments and income as they happen, the app sorts them into categories and shows me how much I spent and on what. Once a month I upload my bank statement and the app checks it against my entries.
 
-School project. The app runs in the browser and can be added to the phone's home screen as a PWA. The interface is in English.
+School project. The app runs in the browser and can be added to the phone's home screen as a PWA.
 
 | Document | What it contains |
 |---|---|
