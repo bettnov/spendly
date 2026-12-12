@@ -1,5 +1,5 @@
 import { SettingModel } from '../models/Setting.js';
-import { compare } from '../services/matching.js';
+import { compare, confirm } from '../services/matching.js';
 import { readStatement } from '../services/statement.js';
 
 export function statementController(db) {
@@ -12,5 +12,7 @@ export function statementController(db) {
       const statement = readStatement(buffer, name, settings.get('owner_name'));
       res.json(compare(db, statement));
     },
+    // POST /api/statement/confirm { source, items } -> { matched, added }. One transaction.
+    confirm: (req, res) => res.json(confirm(db, req.body)),
   };
 }

@@ -51,6 +51,7 @@ export function createRoutes(auth, db) {
   router.get('/merchants', payments.merchants);
   router.get('/overview', overview.get);
   router.post('/statement/upload', express.raw({ type: () => true, limit: '20mb' }), statement.upload);
+  router.post('/statement/confirm', statement.confirm);
   // Protected routes of later steps are added below.
 
   return router;

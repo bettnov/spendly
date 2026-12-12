@@ -1,6 +1,10 @@
-import { daysBetween } from '../lib/date.js';
+import { tx } from '../db/connection.js';
+import { daysBetween, isDate } from '../lib/date.js';
+import { ValidationError } from '../lib/errors.js';
+import { MAX_AMOUNT_C } from '../lib/money.js';
 import { SIMILAR, similarity } from '../lib/text.js';
-import { suggest } from './categorize.js';
+import { cleanSource } from '../models/Payment.js';
+import { learn, suggest } from './categorize.js';
 
 function shiftDate(date, days) {
   const [y, m, d] = date.split('-').map(Number);
@@ -157,4 +161,110 @@ export function compare(db, { source, from, to, rows }) {
     difference_c: statementTotal_c - appTotal_c,
     counts,
   };
+}
+
+const bad = () => new ValidationError('BAD_REQUEST', 'Invalid request.');
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+
+// C12. The row from the client is validated again. amount_c is already in cents (no M1).
+function checkRow(db, row, categoryId) {
+  if (!isObj(row)) throw bad();
+  const { amount_c, date, merchant } = row;
+  if (!Number.isSafeInteger(amount_c) || amount_c === 0) {
+    throw new ValidationError('INVALID_AMOUNT', 'Amount must be a positive number.');
+  }
+  if (Math.abs(amount_c) > MAX_AMOUNT_C) {
+    throw new ValidationError('INVALID_AMOUNT', 'Amount is too high (max €10,000,000).');
+  }
+  if (!isDate(date)) throw new ValidationError('INVALID_DATE', 'Invalid date.');
+  if (typeof merchant !== 'string') throw bad();
+  if (categoryId !== null) {
+    const found = Number.isSafeInteger(categoryId) && db.prepare('SELECT 1 FROM categories WHERE id = ?').get(categoryId);
+    if (!found) throw new ValidationError('CATEGORY_NOT_FOUND', 'Category not found.');
+  }
+  return { amount_c, date, merchant: merchant.trim() };
+}
+
+// C10. Match an existing entry with a statement row. `done` holds the entries matched so far.
+function applyMatch(db, item, source, done) {
+  const row = checkRow(db, item.row, null);
+  if (item.type !== 'payment' && item.type !== 'income') throw bad();
+  if (!Number.isSafeInteger(item.id)) throw bad();
+  const table = item.type === 'payment' ? 'payments' : 'incomes';
+  const old = db.prepare(`SELECT * FROM ${table} WHERE id = ?`).get(item.id);
+  if (!old) return false; // a non-existent id is skipped
+  // C12. The sign of the row fits the type, the source fits the request, no entry twice.
+  if ((item.type === 'payment') !== (row.amount_c < 0)) throw bad();
+  if (old.source !== source) throw bad();
+  const key = `${item.type}:${old.id}`;
+  if (done.has(key)) throw bad();
+  done.add(key);
+
+  let own = old.own_transfer;
+  let categoryId = item.type === 'payment' ? old.category_id : null;
+  if (item.row.own_transfer === true && !own) {
+    own = 1;
+    categoryId = null;
+  }
+  let note = old.note;
+  if (old.merchant !== '' && old.merchant !== row.merchant && similarity(old.merchant, row.merchant) < SIMILAR) {
+    note = old.note ? `${old.merchant} – ${old.note}` : old.merchant;
+  }
+  if (item.type === 'payment') {
+    if (categoryId === null && !own) categoryId = suggest(db, row.merchant);
+    db.prepare(
+      `UPDATE payments SET amount_c = ?, date = ?, merchant = ?, note = ?, category_id = ?,
+         own_transfer = ?, reconciled = 1 WHERE id = ?`,
+    ).run(Math.abs(row.amount_c), row.date, row.merchant, note, categoryId, own, old.id);
+  } else {
+    db.prepare(
+      `UPDATE incomes SET amount_c = ?, date = ?, merchant = ?, note = ?, own_transfer = ?,
+         reconciled = 1 WHERE id = ?`,
+    ).run(Math.abs(row.amount_c), row.date, row.merchant, note, own, old.id);
+  }
+  return true;
+}
+
+// C11. Add a missing row as a new, already reconciled entry.
+function applyAdd(db, item, source) {
+  const categoryId = item.category_id === undefined ? null : item.category_id;
+  const row = checkRow(db, item.row, categoryId);
+  const own = item.own_transfer === undefined ? item.row.own_transfer === true : item.own_transfer === true;
+  const note = own ? 'transfer to own account' : '';
+  const abs = Math.abs(row.amount_c);
+  if (row.amount_c < 0) {
+    db.prepare(
+      `INSERT INTO payments (date, amount_c, merchant, note, category_id, source, reconciled, own_transfer)
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
+    ).run(row.date, abs, row.merchant, note, categoryId, source, own ? 1 : 0);
+    if (categoryId !== null && !own) learn(db, row.merchant, categoryId);
+  } else {
+    db.prepare(
+      `INSERT INTO incomes (date, amount_c, merchant, note, source, reconciled, own_transfer)
+       VALUES (?, ?, ?, ?, ?, 1, ?)`,
+    ).run(row.date, abs, row.merchant, note, source, own ? 1 : 0);
+  }
+}
+
+// 5.9. Saves the answers of the user in one transaction; any invalid item rolls back all.
+export function confirm(db, body) {
+  if (!isObj(body) || !Array.isArray(body.items)) throw bad();
+  const source = cleanSource(body.source);
+  return tx(db, () => {
+    let matched = 0;
+    let added = 0;
+    const done = new Set();
+    for (const item of body.items) {
+      if (!isObj(item)) throw bad();
+      if (item.action === 'match') {
+        if (applyMatch(db, item, source, done)) matched++;
+      } else if (item.action === 'add') {
+        applyAdd(db, item, source);
+        added++;
+      } else {
+        throw bad();
+      }
+    }
+    return { matched, added };
+  });
 }

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { startApp } from './helpers.js';
+import { makeRnd, startApp } from './helpers.js';
 import { compare } from '../src/services/matching.js';
 import { parseCsv, parseSignedCents, readStatement } from '../src/services/statement.js';
 
@@ -315,11 +315,7 @@ test('5.6 Revolut own transfer rules (C6, C7)', () =>
   }));
 
 test('5.4 / 5.2 random statements: matching never uses an entry twice, totals consistent', async () => {
-  let seed = 12345;
-  const rnd = (n) => {
-    seed = (seed * 1103515245 + 12345) & 0x7fffffff;
-    return seed % n;
-  };
+  const rnd = makeRnd(12345);
   const t = await startApp();
   try {
     const db = t.app.locals.db;
