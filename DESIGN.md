@@ -430,10 +430,11 @@ Every error has the shape `{ "error": "<message>", "code": "<CODE>" }`. Errors a
 
 | Status | Codes |
 |---|---|
-| 400 | `INVALID_AMOUNT`, `INVALID_DATE`, `MONTH_REQUIRED`, `CATEGORY_EXISTS`, `NAME_EMPTY`, `CATEGORY_IN_USE`, `CATEGORY_NOT_FOUND`, `INVALID_ORDER`, `INVALID_RULE`, `UNKNOWN_STATEMENT`, `EMPTY_STATEMENT`, `INVALID_BACKUP` |
+| 400 | `BAD_REQUEST` (a malformed request: broken JSON, a body that cannot be read, or an address that cannot be decoded) – "Invalid request.", `INVALID_AMOUNT`, `INVALID_DATE`, `MONTH_REQUIRED`, `CATEGORY_EXISTS`, `NAME_EMPTY`, `CATEGORY_IN_USE`, `CATEGORY_NOT_FOUND`, `INVALID_ORDER`, `INVALID_RULE`, `UNKNOWN_STATEMENT`, `EMPTY_STATEMENT`, `INVALID_BACKUP` |
 | 401 | `WRONG_PASSWORD`, `NOT_LOGGED_IN` |
 | 404 | `NOT_FOUND` |
 | 413 | `FILE_TOO_LARGE` |
+| 415 | `BAD_REQUEST` (an unsupported encoding or charset of the body) |
 | 429 | `TOO_MANY_ATTEMPTS` |
 | 500 | `INTERNAL` – "Something went wrong on the server.", the error is written to the console |
 

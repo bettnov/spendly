@@ -1,0 +1,20 @@
+{
+  "name": "spendly",
+  "version": "1.0.0",
+  "description": "Spendly - personal spending tracker (PWA)",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.13"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js --demo",
+    "test": "node --test",
+    "lint": "node scripts/check.js",
+    "demo": "node scripts/gen-demo.js"
+  },
+  "dependencies": {
+    "express": "^5.1.0"
+  }
+}
