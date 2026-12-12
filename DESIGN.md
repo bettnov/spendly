@@ -87,7 +87,7 @@ The frontend uses no framework, library or build step.
 |---|---|---|
 | `id` | integer PK | |
 | `date` | text | `YYYY-MM-DD`, indexed |
-| `amount_c` | integer | in cents, always > 0 |
+| `amount_c` | integer | in cents, always > 0 and at most 1,000,000,000 (€10,000,000) |
 | `merchant` | text | merchant / payee, default `''` |
 | `note` | text | note, default `''` |
 | `category_id` | integer, null | → `categories.id`, **on delete restrict**, `NULL` = uncategorised, indexed |
@@ -158,7 +158,7 @@ Every rule has a label (M1, R2, C4 …) so tests and reviews can refer to it.
 
 ### 5.1 Money and dates (`src/lib/`)
 
-- **M1.** `parseAmount(x)` accepts a number or text with a dot or a comma and optional spaces ("12.5", "12,50", "1 234,56"). It returns whole cents. A negative amount becomes positive. Zero, empty, not a number or more than 2 decimal places → `INVALID_AMOUNT` "Amount must be a positive number." (SPEC 2.1).
+- **M1.** `parseAmount(x)` accepts a number or text with a dot or a comma and optional spaces ("12.5", "12,50", "1 234,56"). It returns whole cents. A negative amount becomes positive. Zero, empty, not a number or more than 2 decimal places → `INVALID_AMOUNT` "Amount must be a positive number." More than €10,000,000 → `INVALID_AMOUNT` "Amount is too high (max €10,000,000)." (SPEC 2.1).
 - **M2.** `isDate(s)` accepts only real dates in the form `YYYY-MM-DD` (rejects `2026-02-30`). Otherwise `INVALID_DATE` "Invalid date."
 - **M3.** `isMonth(s)` accepts `YYYY-MM`.
 
@@ -290,7 +290,7 @@ Every rule has a label (M1, R2, C4 …) so tests and reviews can refer to it.
 
 - **C10.** `{ action: 'match', type: 'payment' | 'income', id, row }`: sets `amount_c = |row.amount_c|`, `date` and `merchant` from the row and `reconciled = 1`. If `row.own_transfer` is true and the entry was not an own transfer, `own_transfer = 1` and `category_id = NULL`, otherwise it would still count as spending (4.4). If the previous merchant was not empty, and the new merchant is not similar (X2, `similarity < 0.5`) → note = previous merchant (+ " – " + previous note, if any). A payment without a category that is not an own transfer gets `suggest(row.merchant)`. A non-existent id is skipped.
 - **C11.** `{ action: 'add', row, category_id, own_transfer }`: spending → a new payment (`source` from the request, `reconciled = 1`, for an own transfer the note "transfer to own account"); with a category → R2. Income → a new income the same way without a category. `own_transfer` is the state of the switch in the row, which starts at `row.own_transfer`.
-- **C12.** `row` from the client MUST be validated again: `amount_c` is a non-zero whole number, `date` passes M2, `merchant` is a text, and `category_id` is `null` or exists. `amount_c` is already in cents, so M1 (which converts euros) is **not** used here. An invalid item → 400 and the whole transaction is rolled back.
+- **C12.** `row` from the client MUST be validated again: `amount_c` is a non-zero whole number within the limit from 4.1, `date` passes M2, `merchant` is a text, and `category_id` is `null` or exists. `amount_c` is already in cents, so M1 (which converts euros) is **not** used here. An invalid item → 400 and the whole transaction is rolled back.
 
 ### 5.10 Backup (`services/backup.js`)
 

@@ -1,5 +1,8 @@
 import { ValidationError } from './errors.js';
 
+// The highest amount of one entry (10,000,000 euros), so that totals always stay exact.
+export const MAX_AMOUNT_C = 1_000_000_000;
+
 function invalid() {
   return new ValidationError('INVALID_AMOUNT', 'Amount must be a positive number.');
 }
@@ -20,6 +23,9 @@ export function parseAmount(x) {
   const m = /^[-+]?(\d+)(?:[.,](\d{1,2}))?$/.exec(s);
   if (!m) throw invalid();
   const cents = Number(m[1]) * 100 + Number((m[2] ?? '').padEnd(2, '0') || 0);
-  if (!Number.isSafeInteger(cents) || cents <= 0) throw invalid();
+  if (cents <= 0) throw invalid();
+  if (cents > MAX_AMOUNT_C) {
+    throw new ValidationError('INVALID_AMOUNT', 'Amount is too high (max €10,000,000).');
+  }
   return cents;
 }

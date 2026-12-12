@@ -62,7 +62,7 @@ Texts in quotes are exact texts that must appear in the app.
     - The "+" button on the Payments screen opens the "New payment" form with the fields Amount (€), Category, Merchant / payee, Note, Date, Paid with (💳 Card / account, Revolut, 💵 Cash) and the switch "Own transfer" (2.6).
     - The cursor is in the Amount field right away and the phone shows a numeric keyboard.
     - The amount can be entered with a dot or a comma ("12.5", "12,50"). A negative amount is saved as positive.
-    - An amount that is 0, empty, not a number or has more than 2 decimal places is not saved and "Amount must be a positive number." is shown.
+    - An amount that is 0, empty, not a number or has more than 2 decimal places is not saved and "Amount must be a positive number." is shown. An amount over €10,000,000 is not saved and "Amount is too high (max €10,000,000)." is shown.
     - The default date is today, but it can be changed to any other day, also in the past (e.g. a payment from yesterday or last week). An invalid date (e.g. 30 February) is not saved and "Invalid date." is shown.
     - The Merchant field offers merchants already in the app, most frequent first.
     - The default source is Card / account.

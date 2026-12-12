@@ -23,6 +23,13 @@ test('M1 parseAmount rejects invalid amounts', () => {
   }
 });
 
+test('M1 the highest amount is 10 000 000 euros', () => {
+  assert.equal(parseAmount('10 000 000,00'), 1_000_000_000);
+  for (const big of ['10000000.01', 10000001, '90071992547409.91', '9'.repeat(400)]) {
+    assert.throws(() => parseAmount(big), (e) => e.code === 'INVALID_AMOUNT' && e.message === 'Amount is too high (max €10,000,000).', String(big));
+  }
+});
+
 test('M2 isDate', () => {
   assert.equal(isDate('2026-11-04'), true);
   assert.equal(isDate('2024-02-29'), true);
