@@ -17,7 +17,7 @@ School project. The app runs in the browser and can be added to the phone's home
 - **Payments and income** – add, edit and delete, browse month by month, change the date of a payment.
 - **Categories** – my own categories with emoji; the app suggests a category from the merchant and learns from my corrections.
 - **Monthly overview** – spending, income and balance, totals per category and a category × month table.
-- **Statement check** – upload a CSV or a PDF statement (Slovenská sporiteľňa, Revolut); the app matches it with my entries even when the date is a few days off, shows what is missing and changes nothing until I confirm.
+- **Statement check** – upload a Revolut PDF statement (this version does not support statements from other banks) or a simple CSV; the app matches it with my entries even when the date is a few days off, shows what is missing and changes nothing until I confirm.
 - **Backup** – download all data as a file and restore it.
 - **Phone** – install on the home screen, light and dark mode.
 
@@ -34,7 +34,7 @@ School project. The app runs in the browser and can be added to the phone's home
 
 ## Status
 
-The documents are finished and the app is being built step by step following DESIGN.md. Instructions for running the app will be added once it is ready.
+The documents are finished, the code is not written yet. The app will be built in 15 steps (DESIGN.md, section 13) with the command `/implement DESIGN.md <step>` in Claude Code: one agent writes the code of the step, another one checks it against the design. Both agents and the command are in `.claude/`. Instructions for running the app will be added in the last step.
 
 ## Privacy
 

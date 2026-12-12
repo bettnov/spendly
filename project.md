@@ -25,7 +25,7 @@ MVP features:
 5. **Category suggestion** – the app suggests a category based on the merchant and learns from my corrections.
 6. **Own transfers** – topping up Revolut from my own account doesn't count as spending.
 7. **Monthly overview** – spending, income, balance, totals per category and a category × month table.
-8. **Statement check** – I upload a statement (CSV, or PDF from Slovenská sporiteľňa or Revolut), the app matches it with my entries even when the date is a few days off, shows what's missing, and changes nothing until I confirm.
+8. **Statement check** – I upload a statement (PDF from Revolut, or a simple CSV), the app matches it with my entries even when the date is a few days off, shows what's missing, and changes nothing until I confirm.
 9. **Backup** – download all data to a file and restore from a backup.
 10. **App on the phone** – can be added to the home screen; the interface is in English and amounts are in euros.
 
@@ -38,7 +38,7 @@ Detailed rules are in SPEC.md.
 | **Multiple users and registration** | Only I use the app; one password is enough. |
 | **Charts** | The monthly overview with a table answers the main question without them; they come after the first version. |
 | **Direct connection to the bank** | Requires agreements with the bank; uploading a statement solves the same thing. |
-| **Banks other than SLSP and Revolut as PDF** | Every bank has a different format; the rest is covered by CSV. |
+| **Statements from banks other than Revolut** | Every bank has a different format, so this version reads only Revolut. Payments from another bank can be prepared by hand as a simple CSV. |
 | **Multiple currencies** | All my accounts are in euros. |
 | **Budgets and alerts** | First I need reliable data. |
 | **Offline logging and a native app** | A PWA covers phone and computer with one codebase; syncing would be complicated. |
@@ -69,7 +69,7 @@ Not needed: GPS, camera, notifications, contacts.
 
 ### Initiative
 
-**Keep track of my spending without copying it into a spreadsheet.** Cut the monthly processing of my expenses from about 2 hours in a spreadsheet to under 15 minutes by the project deadline, with a difference of €0.00 between the statement and the app after the statement check.
+**Keep track of my spending without copying it into a spreadsheet.** Make the monthly processing of my expenses take minutes instead of hours in a spreadsheet, and end each statement check knowing that the app matches my bank statement.
 
 ### Epic 1: Login
 
@@ -132,8 +132,8 @@ Tasks:
 **User story 2.6:** As a user, I want a transfer to my own account not to count as spending, so that the totals are right.
 
 Tasks:
-- Mark a payment as an own transfer
-- Leave own transfers out of the spending total
+- "Own transfer" switch in the payment and income form
+- Leave own transfers out of the spending and income totals
 
 ### Epic 3: Categories
 
@@ -152,7 +152,7 @@ Tasks:
 **User story 3.3:** As a user, I want the app to learn from my corrections, so that the suggestion is right next time.
 
 Tasks:
-- Save a rule when the category is changed
+- Save a rule when I pick a category the app did not suggest
 - Derive rules from existing payments
 
 **User story 3.4:** As a user, I want to see and edit the rules, so that I can fix a wrong suggestion.
@@ -193,7 +193,7 @@ Tasks:
 **User story 5.1:** As a user, I want to upload a bank statement, so that the app finds payments I forgot to log.
 
 Tasks:
-- Read CSV and PDF statements (Slovenská sporiteľňa, Revolut)
+- Read CSV statements and Revolut PDF statements
 - Statement check screen with a file picker
 
 **User story 5.2:** As a user, I want the app to match payments even when the date or amount is slightly different, so that I don't have to look for them by hand.
@@ -242,9 +242,15 @@ Tasks:
 **User story 7.1:** As a user, I want to add the app to my phone's home screen, so that I open it like a regular app.
 
 Tasks:
-- Manifest, icons and service worker
+- Manifest and icons
+- Layout for a 360 px wide screen, light and dark mode
 
-**User story 7.2:** As a user, I want the app to run on the internet and keep my data through updates, so that I always have it at hand.
+**User story 7.2:** As a user, I want the app to open quickly even with a weak signal, so that I can log a payment right at the checkout.
+
+Tasks:
+- Service worker that stores the app's files, but never the data
+
+**User story 7.3:** As a user, I want the app to run on the internet and keep my data through updates, so that I always have it at hand.
 
 Tasks:
 - Docker and docker-compose with data in a volume

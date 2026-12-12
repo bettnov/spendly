@@ -1,0 +1,13 @@
+# Private data: never commit
+*.pdf
+statements/
+.env
+data/
+*.db
+*.db-shm
+*.db-wal
+spendly-backup-*.json
+
+# Dependencies and local settings
+node_modules/
+.claude/settings.local.json
