@@ -111,9 +111,9 @@ Texts in quotes are exact texts that must appear in the app.
 - **3.1 The user can manage categories.**
   - **Acceptance criteria:**
     - Settings contain a list of categories with the buttons ↑, ↓, "Rename" and "Delete" and a field to add a new category.
-    - An empty name is not saved and "Name is empty." is shown. A name that already exists is not saved and "You already have this category." is shown.
+    - An empty name is not saved and "Name is empty." is shown. A name that already exists is not saved and "You already have this category." is shown. A name longer than 60 characters is not saved and "Name is too long (max 60 characters)." is shown.
     - After renaming, all payments and rules of the category show the new name.
-    - A category with payments cannot be deleted; "This category has N payments. Move them to another category first." is shown.
+    - A category with payments cannot be deleted; "This category has N payments. Move them to another category first." is shown (with one payment "This category has 1 payment. Move it to another category first.").
     - The category order applies to every category picker and to the Overview.
     - A new installation has 12 default categories.
     - A category whose name does not start with an emoji is shown with the icon 🏷️.

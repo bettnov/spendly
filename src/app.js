@@ -3,6 +3,7 @@ import { fileURLToPath } from 'node:url';
 import express from 'express';
 import { openDb } from './db/connection.js';
 import { initSchema } from './db/schema.js';
+import { seedDefaults } from './db/seed.js';
 import { NotFound, errorHandler } from './lib/errors.js';
 import { createAuth } from './middleware/auth.js';
 import { createRoutes } from './routes.js';
@@ -13,6 +14,7 @@ const PUBLIC_DIR = path.join(path.dirname(fileURLToPath(import.meta.url)), '..',
 export function createApp({ dbPath = ':memory:', password, secure = false, seedDemo = false, now = Date.now } = {}) {
   const db = openDb(dbPath);
   initSchema(db);
+  seedDefaults(db);
 
   const app = express();
   app.disable('x-powered-by');
@@ -25,7 +27,7 @@ export function createApp({ dbPath = ':memory:', password, secure = false, seedD
   app.use(express.json({ limit: '20mb' }));
 
   const auth = createAuth({ db, password, secure, now });
-  app.use('/api', createRoutes(auth));
+  app.use('/api', createRoutes(auth, db));
 
   app.use('/api', (req, res, next) => next(new NotFound()));
   app.use(express.static(PUBLIC_DIR));
