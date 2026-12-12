@@ -1,6 +1,6 @@
 import { RuleModel } from '../models/Rule.js';
 
-// Category suggestion and learning (R1, R2). Used by the payments code in step 4.
+// Category suggestion and learning (R1, R2). Used by PaymentModel.
 export function suggest(db, merchant) {
   return new RuleModel(db).suggest(merchant);
 }

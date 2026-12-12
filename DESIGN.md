@@ -38,6 +38,8 @@ The server and the frontend live in one repository and run in one Docker contain
 | Controller | `src/controllers/` | validates input, calls a model or service, returns JSON | writes no SQL |
 | View | `public/` + JSON responses | screens in the browser | calculates no totals |
 
+One exception: `PaymentModel` gets the category suggestion and learning (R1, R2) from `services/categorize.js`, because they are part of saving a payment (P1, P2).
+
 The frontend is split in a similar way: `api.js` talks to the server, `views/*` draw the screens, `main.js` switches between them.
 
 ### 2.2 Key decisions
@@ -198,14 +200,14 @@ Every rule has a label (M1, R2, C4 …) so tests and reviews can refer to it.
 
 ### 5.5 Payments and income
 
-- **P1.** Create a payment: `amount` (M1), `date` (M2), `merchant` and `note` (trimmed), `category_id` (`null` or an existing id, otherwise 400 `CATEGORY_NOT_FOUND`), `source` ∈ {bank, revolut, cash} (any other value → `bank`).
+- **P1.** Create a payment: `amount` (M1), `date` (M2), `merchant` and `note` (trimmed), `category_id` (`null` or an existing id, otherwise 400 `CATEGORY_NOT_FOUND` "Category not found."), `source` ∈ {bank, revolut, cash} (any other value → `bank`).
   - `own_transfer` from the request. If it is missing, it is 1 when the note contains "own account", ignoring case, otherwise 0 (SPEC 2.1, 2.6).
   - `category_id: null` means that the user picked "Uncategorised" and it stays so. If `category_id` is missing, the merchant is not empty and `own_transfer = 0` → `category_id = suggest(merchant)` (SPEC 3.2). An own transfer gets a category only if the request contains one.
   - If the request contains a category → R2.
   - `reconciled = 0`. Response `201 { id, category_id }`.
 - **P2.** Editing a payment is partial: missing fields stay as they are. Validation as in P1. `own_transfer` changes only if it is in the body; the form always sends it. If `own_transfer` changes from 0 to 1 and the body has no category, `category_id = NULL` (SPEC 2.6). If the amount, the date or the `source` of a reconciled entry changed → `reconciled = 0` (SPEC 5.5). If the category changed and the merchant is not empty → R2. Non-existent id → 404 `NOT_FOUND`.
 - **P3.** Delete: 204. Non-existent id → 404.
-- **P4.** `GET /api/payments?month=YYYY-MM`. Without a valid month 400 `MONTH_REQUIRED`. Optionally `category=<id>` or `category=none` (= `category_id IS NULL AND own_transfer = 0`). When filtering by category, payments that are not spending are left out. Sorted `date DESC, id DESC` (SPEC 2.3).
+- **P4.** `GET /api/payments?month=YYYY-MM`. Without a valid month 400 `MONTH_REQUIRED` "Month is required (YYYY-MM)." Optionally `category=<id>` or `category=none` (= `category_id IS NULL AND own_transfer = 0`); any other value is 400 `BAD_REQUEST`. When filtering by category, payments that are not spending are left out. Sorted `date DESC, id DESC` (SPEC 2.3).
 - **P5.** Income: the same rules without a category, including `source`, `own_transfer` and clearing `reconciled`. Without the right `source` an income would never be matched with its statement (C1).
 - **P6.** `GET /api/merchants`: the 200 most frequent non-empty payment merchants (autocomplete).
 

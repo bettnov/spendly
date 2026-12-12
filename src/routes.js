@@ -1,6 +1,8 @@
 import express from 'express';
 import { authController } from './controllers/authController.js';
 import { categoriesController } from './controllers/categoriesController.js';
+import { incomesController } from './controllers/incomesController.js';
+import { paymentsController } from './controllers/paymentsController.js';
 import { rulesController } from './controllers/rulesController.js';
 import { settingsController } from './controllers/settingsController.js';
 
@@ -11,6 +13,8 @@ export function createRoutes(auth, db) {
   const categories = categoriesController(db);
   const rules = rulesController(db);
   const settings = settingsController(db);
+  const payments = paymentsController(db);
+  const incomes = incomesController(db);
 
   router.post('/login', authCtl.login);
   router.post('/logout', authCtl.logout);
@@ -31,6 +35,16 @@ export function createRoutes(auth, db) {
 
   router.get('/settings', settings.get);
   router.put('/settings', settings.put);
+
+  router.get('/payments', payments.list);
+  router.post('/payments', payments.create);
+  router.put('/payments/:id', payments.update);
+  router.delete('/payments/:id', payments.remove);
+  router.get('/incomes', incomes.list);
+  router.post('/incomes', incomes.create);
+  router.put('/incomes/:id', incomes.update);
+  router.delete('/incomes/:id', incomes.remove);
+  router.get('/merchants', payments.merchants);
   // Protected routes of later steps are added below.
 
   return router;
