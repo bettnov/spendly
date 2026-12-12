@@ -150,7 +150,7 @@ These values are not stored; they are calculated from the tables.
 ### 4.5 Data on first start
 
 - Empty `categories` table → 12 categories are inserted: 🛒 Groceries, 🚗 Transport / Car, 📞 Subscriptions, ☕ Eating out / Coffee, 👗 Clothes, 🫧 Cosmetics & Drugstore, 🍿 Entertainment, ✈️ Travel, 💪 Health & Fitness, 🎁 Gifts, 🏠 Housing, 📂 Other.
-- If `SEED_DEMO=1` is also set, `seed/demo.json` (made-up data) is loaded and rules are derived from history (R4). Demo data is never loaded in production.
+- If `SEED_DEMO=1` is also set and there are no payments and no income, `seed/demo.json` (made-up data) is loaded and rules are derived from history (R4). Demo data is never loaded in production.
 
 ## 5. App logic
 
@@ -315,7 +315,7 @@ Every rule has a label (M1, R2, C4 …) so tests and reviews can refer to it.
   ```
 
   Amounts are in whole cents, as in the database. Categories are in their order, and payments and rules refer to them by **name** (`null` = uncategorised), because ids change when restoring. Payments and income are ordered by `id`, so the order in lists stays the same after restoring. The backup **never** contains `secret`.
-- **Z2.** `POST /api/restore` (limit 20 MB): if `version !== 1`, `payments` is not an array, or any entry breaks a rule from 4.1 (an invalid date by M2, an `amount_c` that is not a positive whole number, an unknown `source`, a missing field) → 400 `INVALID_BACKUP` "This is not a backup from this app." In one transaction:
+- **Z2.** `POST /api/restore` (limit 20 MB): if `version !== 1`, `payments` is not an array, or any entry breaks a rule from 4.1 (an invalid date by M2, an `amount_c` that is not a positive whole number, an unknown `source`, a missing field), a category name breaks K1, a rule pattern is not normalised (X1) or `owner_name` breaks N1 → 400 `INVALID_BACKUP` "This is not a backup from this app." In one transaction:
   1. delete `payments`, `incomes`, `rules`, `categories`;
   2. insert the categories;
   3. insert the payments, matching categories by name (an unknown name creates the category at the end of the order);
@@ -323,7 +323,7 @@ Every rule has a label (M1, R2, C4 …) so tests and reviews can refer to it.
   5. insert the rules (a rule with an unknown category is skipped);
   6. set `owner_name` if it is in the backup.
 
-  Any error → nothing changes (SPEC 6.2). `secret` stays, so the login remains valid after restoring.
+  Any error → nothing changes (SPEC 6.2). `secret` stays, so the login remains valid after restoring. The Settings screen reads the chosen file itself; if it is not JSON, it shows the same message without calling the server.
 
 ### 5.11 Settings
 

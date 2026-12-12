@@ -1,5 +1,6 @@
 import express from 'express';
 import { authController } from './controllers/authController.js';
+import { backupController } from './controllers/backupController.js';
 import { categoriesController } from './controllers/categoriesController.js';
 import { incomesController } from './controllers/incomesController.js';
 import { overviewController } from './controllers/overviewController.js';
@@ -9,7 +10,7 @@ import { settingsController } from './controllers/settingsController.js';
 import { statementController } from './controllers/statementController.js';
 
 // URL -> controller. Public login routes first, then requireAuth, then protected routes (7.3).
-export function createRoutes(auth, db) {
+export function createRoutes(auth, db, now = Date.now) {
   const router = express.Router();
   const authCtl = authController(auth);
   const categories = categoriesController(db);
@@ -19,6 +20,7 @@ export function createRoutes(auth, db) {
   const incomes = incomesController(db);
   const overview = overviewController(db);
   const statement = statementController(db);
+  const backup = backupController(db, now);
 
   router.post('/login', authCtl.login);
   router.post('/logout', authCtl.logout);
@@ -52,6 +54,8 @@ export function createRoutes(auth, db) {
   router.get('/overview', overview.get);
   router.post('/statement/upload', express.raw({ type: () => true, limit: '20mb' }), statement.upload);
   router.post('/statement/confirm', statement.confirm);
+  router.get('/backup', backup.download);
+  router.post('/restore', backup.restore);
   // Protected routes of later steps are added below.
 
   return router;
