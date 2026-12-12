@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light dark">
+  <title>Spendly</title>
+  <link rel="stylesheet" href="/css/style.css">
+</head>
+<body>
+  <header id="header" hidden>
+    <h1>Spendly</h1>
+    <button id="settings-btn" class="icon-btn" type="button" aria-label="Settings">⚙️</button>
+  </header>
+  <main id="view"></main>
+  <button id="fab" class="fab" type="button" aria-label="Add payment" hidden>+</button>
+  <nav id="tabs" hidden>
+    <a href="#payments" data-tab="payments">Payments</a>
+    <a href="#overview" data-tab="overview">Overview</a>
+    <a href="#statement" data-tab="statement">Statement</a>
+  </nav>
+  <div id="toasts" popover="manual" aria-live="polite"></div>
+  <script type="module" src="/js/main.js"></script>
+</body>
+</html>

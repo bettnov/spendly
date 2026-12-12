@@ -498,7 +498,7 @@ The bottom bar has three tabs: Payments, Overview, Statement. Settings open with
 
 - Mobile first. On a computer the content is centred in a narrower column.
 - Light and dark mode following the system (`prefers-color-scheme`).
-- **Emoji on categories:** every default category name starts with an emoji (e.g. "🛒 Groceries", "☕ Eating out / Coffee"). It works as an icon in lists and in the Overview, so categories can be told apart at a glance even on a small screen. The emoji is part of the name (`format.emoji(k)` takes the first word, `format.withoutEmoji(k)` the rest; if the first word is not an emoji, `emoji` returns 🏷️ and `withoutEmoji` the whole name), so no extra column or icon picker is needed.
+- **Emoji on categories:** every default category name starts with an emoji (e.g. "🛒 Groceries", "☕ Eating out / Coffee"). It works as an icon in lists and in the Overview, so categories can be told apart at a glance even on a small screen. The emoji is part of the name (`format.emoji(k)` takes the emoji at the beginning, also a flag or 1️⃣ and also without a space after it, `format.withoutEmoji(k)` the rest; if the name does not start with an emoji, `emoji` returns 🏷️ and `withoutEmoji` the whole name; if there is nothing but the emoji, `withoutEmoji` returns the whole name, so a name is never empty), so no extra column or icon picker is needed.
 - Formats: amount `€1,234.56`, month "November 2026", month in the table "Nov 26", date in a list "3 Nov".
 - Server errors are shown as a short message (toast) with the text from the `error` field.
 
@@ -692,7 +692,7 @@ The scripts are defined in `package.json` in step 1. Both agents in the pipeline
 |---|---|---|
 | 9.1 | €0.10 + €0.20 = 30 c; no column in the schema is `REAL`. | A |
 
-Frontend (`format.js`): `eur(123456)` = `"€1,234.56"`, `monthName('2026-11')` = `"November 2026"`, `shiftMonth('2026-12', 1)` = `'2027-01'`, `monthShort('2026-11')` = `"Nov 26"`, `emoji('🛒 Groceries')` = `"🛒"`, `emoji('Rent')` = `"🏷️"`, `withoutEmoji('Rent')` = `"Rent"`.
+Frontend (`format.js`): `eur(123456)` = `"€1,234.56"`, `monthName('2026-11')` = `"November 2026"`, `shiftMonth('2026-12', 1)` = `'2027-01'`, `monthShort('2026-11')` = `"Nov 26"`, `emoji('🛒 Groceries')` = `"🛒"`, `emoji('Rent')` = `"🏷️"`, `withoutEmoji('Rent')` = `"Rent"`, `withoutEmoji('🍕Pizza')` = `"Pizza"`, `emoji('🇸🇰 Trips')` = `"🇸🇰"`, `emoji('Rent🏠 x')` = `"🏷️"`, `withoutEmoji('🍕')` = `"🍕"`.
 
 ### 12.4 Manual checklist
 
