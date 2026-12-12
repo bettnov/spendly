@@ -64,11 +64,11 @@ test('5.1/5.6 CSV own transfer needs "revolut" and the owner name', () => {
   assert.equal(parseCsv(csv(['2026-11-04;-10,00;Prevod Jane Novak']), 'Jane Novak')[0].own_transfer, false);
 });
 
-test('V1/V3 readStatement: period, unknown and empty', () => {
-  const s = readStatement(csv(['2026-11-09;-1;A', '2026-11-02;-1;B']), 'X.CSV', '');
+test('V1/V3 readStatement: period, unknown and empty', async () => {
+  const s = await readStatement(csv(['2026-11-09;-1;A', '2026-11-02;-1;B']), 'X.CSV', '');
   assert.deepEqual([s.source, s.from, s.to], ['bank', '2026-11-02', '2026-11-09']);
-  assert.throws(() => readStatement(csv(['x']), 'a.csv', ''), { code: 'EMPTY_STATEMENT' });
-  assert.throws(() => readStatement(csv(['2026-11-09;-1;A']), 'a.pdf', ''), { code: 'UNKNOWN_STATEMENT' });
+  await assert.rejects(readStatement(csv(['x']), 'a.csv', ''), { code: 'EMPTY_STATEMENT' });
+  await assert.rejects(readStatement(csv(['2026-11-09;-1;A']), 'a.pdf', ''), { code: 'UNKNOWN_STATEMENT' });
 });
 
 test('upload API: needs login, errors, writes nothing', () =>

@@ -15,6 +15,7 @@
     "demo": "node scripts/gen-demo.js"
   },
   "dependencies": {
-    "express": "^5.1.0"
+    "express": "^5.1.0",
+    "pdfjs-dist": "^6.5.438"
   }
 }
