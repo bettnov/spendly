@@ -110,7 +110,7 @@ The frontend uses no framework, library or build step.
 
 | Column | Type | Rule |
 |---|---|---|
-| `key` | text PK | `secret` or `owner_name` (account owner name) |
+| `key` | text PK | `secret`, `owner_name` (account owner name) or `last_save` (the last saved statement check, C13) |
 | `value` | text | value |
 
 In the API, `reconciled` and `own_transfer` are returned as `true/false`. No column has the type `REAL`.
@@ -286,11 +286,12 @@ Every rule has a label (M1, R2, C4 …) so tests and reviews can refer to it.
 
 ### 5.9 Confirming the check
 
-`POST /api/statement/confirm { source, items: [...] }` → `{ matched, added }` (SPEC 5.3). All in **one transaction**.
+`POST /api/statement/confirm { save_id, source, items: [...] }` → `{ matched, added }` (SPEC 5.3). All in **one transaction**.
 
 - **C10.** `{ action: 'match', type: 'payment' | 'income', id, row }`: sets `amount_c = |row.amount_c|`, `date` and `merchant` from the row and `reconciled = 1`. If `row.own_transfer` is true and the entry was not an own transfer, `own_transfer = 1` and `category_id = NULL`, otherwise it would still count as spending (4.4). If the previous merchant was not empty, and the new merchant is different and not similar (X2, `similarity < 0.5`) → note = previous merchant (+ " – " + previous note, if any). A payment without a category that is not an own transfer gets `suggest(row.merchant)`. A non-existent id is skipped.
 - **C11.** `{ action: 'add', row, category_id, own_transfer }`: spending → a new payment (`source` from the request, `reconciled = 1`, for an own transfer the note "transfer to own account"); with a category → R2. Income → a new income the same way without a category. `own_transfer` is the state of the switch in the row, which starts at `row.own_transfer`.
 - **C12.** `row` from the client MUST be validated again: `amount_c` is a non-zero whole number within the limit from 4.1, `date` passes M2, `merchant` is a text, and `category_id` is `null` or exists. `amount_c` is already in cents, so M1 (which converts euros) is **not** used here. For `match`, the sign of `row.amount_c` fits the `type` (C2), the entry has the `source` from the request, and no entry is matched twice in one request. An invalid item → 400 (`INVALID_AMOUNT` with the texts of M1, `INVALID_DATE`, `CATEGORY_NOT_FOUND`, otherwise `BAD_REQUEST`) and the whole transaction is rolled back.
+- **C13. The same save only once** (SPEC 5.3). When a connection is reset, the browser itself may send the same request again, so a disabled button is not enough. The frontend makes one random `save_id` for each comparison it shows and sends it with the changes. In the same transaction as the changes, the server stores `{ id, matched, added }` under the key `last_save` in `settings`. When a request comes with the `save_id` that is stored there, nothing is written and the stored `{ matched, added }` is returned. After an error nothing is stored, so the same comparison can be saved again. `save_id` is a text of 16–64 letters, digits or `-`; a missing or other value → 400 `BAD_REQUEST`. `last_save` is not part of the backup. The id comes from `crypto.getRandomValues`, because `crypto.randomUUID` works only over HTTPS.
 
 ### 5.10 Backup (`services/backup.js`)
 
@@ -422,7 +423,7 @@ Everything is JSON, except uploading a statement (raw bytes) and downloading a b
 |---|---|---|
 | `GET /api/overview` | – | result of O1 |
 | `POST /api/statement/upload` | `?name=<file>`, raw bytes | result of C1–C9 |
-| `POST /api/statement/confirm` | `{source, items}` | `{matched, added}` |
+| `POST /api/statement/confirm` | `{save_id, source, items}` | `{matched, added}` |
 | `GET /api/backup` | – | file Z1 |
 | `POST /api/restore` | JSON Z1 | `{ok: true}` |
 
@@ -488,9 +489,9 @@ The bottom bar has three tabs: Payments, Overview, Statement. Settings open with
 **Overview:** month picker, summary, categories with percentage and bar (expandable into a list of payments), a sentence about own transfers if there are any, and the "By month" table that scrolls sideways.
 
 **Statement check**
-- File picker (`.pdf`, `.csv`) and a card with the difference between the statement and the app. When they match, "€0.00 ✓".
+- File picker (`.pdf`, `.csv`) with its own button "Choose file", because the browser writes its own one in the language of the phone, and a card with the difference between the statement and the app. When they match, "€0.00 ✓".
 - Groups in `<details>`: Missing in the app (open, "Select all" / "Clear selection", a category and the "Own transfer" switch for each row), Is it this payment? (Yes / No; after No the row moves to Missing and the payment to In the app, not in the statement; without an answer it is not saved), Matched automatically (each pair has "Not this one", which does the same as No; a Revolut own transfer just disappears from the list, only its payment moves), In the app, not in the statement, Already reconciled.
-- A sticky "Save changes" button, disabled while saving. After saving, the statement is compared again: the frontend keeps the file and uploads it once more.
+- A sticky "Save changes" button. While saving, the button, the file picker and everything in the groups are disabled, so nothing can be changed that would not be saved. Only one save runs at a time in the whole app: if I leave the tab and come back before it ends, the screen shows "Saving…" and a file can be chosen only after it ends. After saving, the statement is compared again: the frontend keeps the file and uploads it once more.
 
 **Settings:** categories (↑ ↓, Rename, Delete, add), rules (filter, list, add, ✕), account owner name (5.6), backup (download, restore with confirmation), Log out.
 
@@ -520,6 +521,7 @@ The bottom bar has three tabs: Payments, Overview, Statement. Settings open with
 | Statement larger than 20 MB | Message "The file is too large (max 20 MB)." |
 | Server error during "Save changes" | The transaction is rolled back, nothing is saved. The selection in the check stays, so it can be tried again. |
 | No answer to "Save changes" (connection lost) | It is not known whether the server saved it, so the changes are not sent again. The statement is compared again; what was saved is in Already reconciled. |
+| The browser sends "Save changes" twice by itself | The server recognises the same `save_id` and saves it only once (C13). |
 | Double tap on Save in a form | The button is disabled until the server answers. |
 | Broken backup file | "This is not a backup from this app.", data stays as it was. |
 | Payment deleted in another window | The edit returns 404 and the app reloads the list. |
@@ -666,7 +668,7 @@ The scripts are defined in `package.json` in step 1. Both agents in the pipeline
 |---|---|---|
 | 5.1 | CSV: both date formats, tab and `;`, skipping the header, `-12,50` → -1250, a `;` inside quotes, „Železiarstvo“ in UTF-8 and in Windows-1250. A text with two tables → the transactions of both. PDF: `parseRevolut` on `test/fixtures/revolut.txt` returns the table in V5; a changed balance in it → 400; a transaction of `0,00€` is not returned and does not break the check; a text without „Výpis transakcií“ → 400; random bytes with a .pdf extension → 400. Uploading a CSV changes neither the number of entries nor `reconciled`. | A |
 | 5.2 | Match (±4 days with a similar merchant, ±1 day with a different one), the same amount 3 days apart with a different merchant → possible, rows from 1 Nov and 3 Nov with one candidate from 3 Nov → the second row gets it, the same result with the rows in reverse order, possible match (amount +€1), already reconciled, missing (with a suggested category; a possible match has one too), extra; of two candidates with equally similar merchants the closer date wins; both examples from C4; with the period 1–30 Nov and the first row on 5 Nov, a payment from 2 Nov is in `extra`; a reconciled payment missing in the statement is in `extra`; one entry is never matched twice. `similarity` returns the values from the table in X2; a possible match at exactly 0.5 is offered, below 0.5 it is missing. | A |
-| 5.3 | Confirm → `{matched, added}` and ✓ in the DB; a row added with `own_transfer: true` is an own transfer; a picked category creates a rule; a row with `amount_c: -1250` is saved as 1250, not 125000; a payment with a category matched with an own-transfer row loses the category; invalid row → 400 and nothing changed. | A |
+| 5.3 | Confirm → `{matched, added}` and ✓ in the DB; a row added with `own_transfer: true` is an own transfer; a picked category creates a rule; a row with `amount_c: -1250` is saved as 1250, not 125000; a payment with a category matched with an own-transfer row loses the category; invalid row → 400 and nothing changed. The same request sent twice, also both at once → the same answer and the rows are added only once; after a 400 the same `save_id` with corrected items is saved; a new `save_id` with the same items adds them again; a missing or invalid `save_id` → 400. | A |
 | 5.4 | A: `statementTotal_c`, `appTotal_c` and `difference_c` by C8; a payment dated 2 days before `from` and matched is counted; after confirming everything with no extra entries `difference_c = 0`, checked also on 1000 randomly generated statements (a fixed seed, so the test is always the same), where after uploading again every row is `already`. M: difference card, "€0.00 ✓". | A + M |
 | 5.5 | Upload CSV → confirm → upload again → everything `already`, no `missing`. The same with a new unreconciled payment of the same amount added 2 days after a reconciled one: it stays unchanged. | A |
 | 5.6 | The fixture with the setting `jane novak` or `Novák Jane` → 3 own transfers; with an empty name only „Dobitie“. A Revolut own transfer marked in the app and missing in the statement is neither in `extra` nor in `appTotal_c`; one in the statement and missing in the app is not returned; one logged in the app without the mark is matched and gets `own_transfer = true` after confirming. CSV "Prevod Revolut Jane Novak" → own transfer; with an empty name not. No name is hard-coded (checked in review). | A |
@@ -767,7 +769,7 @@ Each step is **one run** of `/implement DESIGN.md <step>`. A run does only its o
 | 4. Payments and income | models and controllers, merchants, suggestion and learning (P1–P6, R2) | tests 2.1–2.5 and the rest of 3.3 pass, except the checks that read the overview |
 | 5. Overview | `services/overview.js` and endpoint | tests 2.6, 4.1–4.4, 9.1 and the overview checks of 2.2 and 2.5 pass |
 | 6. Statement: CSV and comparing | `services/statement.js` with CSV only (V1, V3, V6; any other file → `UNKNOWN_STATEMENT`), `services/matching.js` (C1–C9), `POST /api/statement/upload` | tests 5.1 (CSV), 5.2 and 5.4 (A, without the check after confirming) pass |
-| 7. Statement: confirming | `POST /api/statement/confirm` (C10–C12) | tests 5.3, 5.5 and 5.4 (A, after confirming) pass |
+| 7. Statement: confirming | `POST /api/statement/confirm` (C10–C13) | tests 5.3, 5.5 and 5.4 (A, after confirming) pass |
 | 8. Statement: PDF | `pdf.js`, `pdfToText`, `parseRevolut` (V2, V4–V7) | tests 5.1 (PDF) and 5.6 pass |
 | 9. Backup and demo | `services/backup.js` and controller, `scripts/gen-demo.js`, `seed/demo.json`, `SEED_DEMO` | tests 6.1 and 6.2 pass, `npm run dev` starts with demo data |
 | 10. Frontend base and login | `index.html`, `style.css`, `main.js`, `api.js`, `state.js`, `format.js` (+ tests), `dom.js`, `views/login.js`, empty screens for the tabs | `format.js` tests pass, checklist 12.4 "Login" |

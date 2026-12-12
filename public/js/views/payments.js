@@ -1,7 +1,7 @@
 import { api } from '../api.js';
 import { clear, h, toast } from '../dom.js';
 import { dateShort, emoji, eur, shiftMonth } from '../format.js';
-import { state, defaultMonth, loadCategories, loadOverview } from '../state.js';
+import { state, defaultMonth, loadCategories, loadOverview, onDataChanged } from '../state.js';
 import { categorySelect, categoryValue } from '../components/categorySelect.js';
 import { openIncomeForm } from '../components/incomeForm.js';
 import { monthBar } from '../components/monthBar.js';
@@ -187,6 +187,11 @@ export function renderPayments(root) {
       list,
       income);
   }
+
+  // A statement save that ended while this screen was open (8.2); an open form is not touched.
+  onDataChanged(() => {
+    if (page.isConnected) refresh();
+  });
 
   const fab = document.getElementById('fab');
   fab.onclick = () => openPaymentForm({ onSaved: afterSave });

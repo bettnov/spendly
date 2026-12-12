@@ -12,7 +12,7 @@ export function statementController(db) {
       const statement = await readStatement(buffer, name, settings.get('owner_name'));
       res.json(compare(db, statement));
     },
-    // POST /api/statement/confirm { source, items } -> { matched, added }. One transaction.
+    // POST /api/statement/confirm { save_id, source, items } -> { matched, added }. One transaction.
     confirm: (req, res) => res.json(confirm(db, req.body)),
   };
 }

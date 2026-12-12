@@ -10,6 +10,18 @@ export const state = {
   overview: null,
 };
 
+// Payments and Overview put here how to load their data again. Only one screen is open at a time,
+// so a new one replaces the closed one. Called when a statement save ends after I left its tab (8.2).
+let reload = () => {};
+
+export function onDataChanged(fn) {
+  reload = fn;
+}
+
+export function dataChanged() {
+  reload();
+}
+
 export async function loadCategories() {
   state.categories = await api.get('/api/categories');
   return state.categories;

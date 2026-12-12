@@ -3,7 +3,7 @@ import { clear, h, toast } from '../dom.js';
 import { dateShort, emoji, eur, monthShort, shiftMonth, withoutEmoji } from '../format.js';
 import { monthBar } from '../components/monthBar.js';
 import { monthSummary } from '../components/monthSummary.js';
-import { defaultMonth, loadOverview, state } from '../state.js';
+import { defaultMonth, loadOverview, onDataChanged, state } from '../state.js';
 
 // Monthly overview (SPEC 4.1-4.4). All numbers come from /api/overview (O1); this file only
 // formats them and works out the width of the bars.
@@ -147,6 +147,11 @@ export function renderOverview(root) {
         h('h2', {}, 'By month'),
         monthTable(o)));
   }
+
+  // A statement save that ended while this screen was open (8.2).
+  onDataChanged(() => {
+    if (page.isConnected) load();
+  });
 
   load();
 }

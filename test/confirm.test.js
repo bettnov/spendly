@@ -21,7 +21,10 @@ const upload = (t, lines) =>
     headers: { 'Content-Type': 'application/octet-stream' },
     body: Buffer.from(lines.join('\n'), 'utf8'),
   });
-const confirmReq = (t, body) => t.json('/api/statement/confirm', 'POST', body);
+let saveCounter = 0;
+const newSaveId = () => `test-save-${String(++saveCounter).padStart(8, '0')}`;
+// A fresh save_id for each call, unless the test sets its own (C13).
+const confirmReq = (t, body) => t.json('/api/statement/confirm', 'POST', { save_id: newSaveId(), ...body });
 const row = (date, amount_c, merchant, own_transfer = false) => ({ date, amount_c, merchant, own_transfer });
 const insertPayment = (db, date, amount_c, merchant, extra = {}) =>
   Number(
@@ -307,7 +310,7 @@ test('5.4 after confirming everything, difference is 0 and every row is already 
           ? { action: 'match', type: r.match.type, id: r.match.id, row: rows[r.id] }
           : { action: 'add', row: rows[r.id], category_id: null, own_transfer: false },
       );
-    confirm(db, { source: 'bank', items });
+    confirm(db, { save_id: newSaveId(), source: 'bank', items });
     const again = compare(db, st);
     assert.ok(again.rows.every((r) => r.state === 'already'), `round ${k}`);
     assert.equal(again.extra.length, 0);
@@ -352,4 +355,97 @@ test('C11/C12 an own-transfer income gets the note; the highest amount is accept
     assert.deepEqual(await r.json(), { matched: 0, added: 1 });
     const i = db.prepare('SELECT * FROM incomes').get();
     assert.deepEqual([i.amount_c, i.note, i.own_transfer], [1_000_000_000, 'transfer to own account', 1]);
+  }));
+
+// ---------------------------------------------------------------------------
+// C13. The same save only once
+// ---------------------------------------------------------------------------
+
+const addItem = (merchant = 'Kiosk') => ({
+  action: 'add', row: row('2026-11-04', -700, merchant), category_id: null, own_transfer: false,
+});
+
+test('5.3 C13 the same save_id twice, also at once: same answer, rows added once', () =>
+  withApp(async (t) => {
+    const db = t.app.locals.db;
+    const body = { save_id: 'same-save-0000001', source: 'bank', items: [addItem(), addItem('Other')] };
+    const first = await confirmReq(t, body);
+    assert.deepEqual(await first.json(), { matched: 0, added: 2 });
+    const again = await confirmReq(t, body);
+    assert.equal(again.status, 200);
+    assert.deepEqual(await again.json(), { matched: 0, added: 2 });
+    assert.equal(count(db, 'payments'), 2);
+
+    const both = { ...body, save_id: 'same-save-0000002' };
+    const rs = await Promise.all([confirmReq(t, both), confirmReq(t, both), confirmReq(t, both)]);
+    for (const r of rs) assert.deepEqual(await r.json(), { matched: 0, added: 2 });
+    assert.equal(count(db, 'payments'), 4);
+  }));
+
+test('5.3 C13 a new save_id with the same items adds them again', () =>
+  withApp(async (t) => {
+    const db = t.app.locals.db;
+    const items = [addItem()];
+    await confirmReq(t, { save_id: 'new-save-00000001', source: 'bank', items });
+    const r = await confirmReq(t, { save_id: 'new-save-00000002', source: 'bank', items });
+    assert.deepEqual(await r.json(), { matched: 0, added: 1 });
+    assert.equal(count(db, 'payments'), 2);
+  }));
+
+test('5.3 C13 after a 400 the same save_id with corrected items is saved', () =>
+  withApp(async (t) => {
+    const db = t.app.locals.db;
+    const save_id = 'retry-save-0000001';
+    const bad = await confirmReq(t, {
+      save_id, source: 'bank', items: [addItem(), { ...addItem(), row: row('2026-02-30', -100, 'x') }],
+    });
+    assert.equal(bad.status, 400);
+    assert.equal(count(db, 'payments'), 0);
+    assert.equal(db.prepare("SELECT value FROM settings WHERE key = 'last_save'").get(), undefined);
+    const ok = await confirmReq(t, { save_id, source: 'bank', items: [addItem()] });
+    assert.deepEqual(await ok.json(), { matched: 0, added: 1 });
+    assert.equal(count(db, 'payments'), 1);
+  }));
+
+test('5.3 C13 a missing or invalid save_id -> 400 BAD_REQUEST, nothing saved', () =>
+  withApp(async (t) => {
+    const db = t.app.locals.db;
+    const bodies = [
+      {}, { save_id: null }, { save_id: 12345678901234567 }, { save_id: 'short' }, { save_id: 'a'.repeat(15) },
+      { save_id: 'a'.repeat(65) }, { save_id: 'has space in it 123' }, { save_id: 'semi;colon-1234567' },
+      { save_id: ['abcdefghijklmnop'] },
+    ];
+    for (const extra of bodies) {
+      const r = await t.json('/api/statement/confirm', 'POST', { source: 'bank', items: [addItem()], ...extra });
+      assert.equal(r.status, 400, JSON.stringify(extra));
+      assert.equal((await r.json()).code, 'BAD_REQUEST');
+    }
+    assert.equal(count(db, 'payments'), 0);
+    for (const save_id of ['a'.repeat(16), `${'-'.repeat(8)}Ab09${'z'.repeat(52)}`]) {
+      const r = await t.json('/api/statement/confirm', 'POST', { save_id, source: 'bank', items: [] });
+      assert.equal(r.status, 200, save_id);
+    }
+  }));
+
+test('5.3 C13 only the last save is remembered; last_save is in neither the backup nor GET /api/settings', () =>
+  withApp(async (t) => {
+    const db = t.app.locals.db;
+    await confirmReq(t, { save_id: 'order-save-0000001', source: 'bank', items: [addItem()] });
+    await confirmReq(t, { save_id: 'order-save-0000002', source: 'bank', items: [addItem('B')] });
+    const stored = JSON.parse(db.prepare("SELECT value FROM settings WHERE key = 'last_save'").get().value);
+    assert.deepEqual(stored, { id: 'order-save-0000002', matched: 0, added: 1 });
+    const backup = await (await t.fetch('/api/backup')).text();
+    assert.ok(!backup.includes('last_save'));
+    assert.ok(!backup.includes('order-save-0000002'));
+    assert.deepEqual(await (await t.fetch('/api/settings')).json(), { owner_name: '' });
+  }));
+
+test('5.3 C13 the stored answer is returned without any write (a changed body is ignored)', () =>
+  withApp(async (t) => {
+    const db = t.app.locals.db;
+    const save_id = 'quiet-save-0000001';
+    await confirmReq(t, { save_id, source: 'bank', items: [addItem()] });
+    const r = await confirmReq(t, { save_id, source: 'bank', items: [addItem('A'), addItem('B')] });
+    assert.deepEqual(await r.json(), { matched: 0, added: 1 });
+    assert.equal(count(db, 'payments'), 1);
   }));

@@ -4,6 +4,7 @@ import { ValidationError } from '../lib/errors.js';
 import { MAX_AMOUNT_C } from '../lib/money.js';
 import { SIMILAR, similarity } from '../lib/text.js';
 import { cleanSource } from '../models/Payment.js';
+import { SettingModel } from '../models/Setting.js';
 import { learn, suggest } from './categorize.js';
 
 function shiftDate(date, days) {
@@ -249,8 +250,18 @@ function applyAdd(db, item, source) {
 // 5.9. Saves the answers of the user in one transaction; any invalid item rolls back all.
 export function confirm(db, body) {
   if (!isObj(body) || !Array.isArray(body.items)) throw bad();
+  // C13. One random id per comparison; the same id again returns the stored answer.
+  if (typeof body.save_id !== 'string' || !/^[A-Za-z0-9-]{16,64}$/.test(body.save_id)) throw bad();
+  const saveId = body.save_id;
   const source = cleanSource(body.source);
+  const settings = new SettingModel(db);
   return tx(db, () => {
+    try {
+      const last = JSON.parse(settings.get('last_save', 'null'));
+      if (last && last.id === saveId) return { matched: last.matched, added: last.added };
+    } catch {
+      // an unreadable stored value counts as no earlier save
+    }
     let matched = 0;
     let added = 0;
     const done = new Set();
@@ -265,6 +276,7 @@ export function confirm(db, body) {
         throw bad();
       }
     }
+    settings.set('last_save', JSON.stringify({ id: saveId, matched, added }));
     return { matched, added };
   });
 }
