@@ -21,6 +21,7 @@ test('month helpers', () => {
   assert.equal(shiftMonth('2027-01', -1), '2026-12');
   assert.equal(shiftMonth('2026-11', 0), '2026-11');
   assert.equal(shiftMonth('2026-03', -15), '2024-12');
+  assert.equal(shiftMonth('0026-12', -1), '0026-11'); // a mistyped year keeps the YYYY-MM form
 });
 
 test('dateShort and today', () => {

@@ -33,7 +33,7 @@ export function shiftMonth(m, delta) {
   const [y, mo] = splitMonth(m);
   const index = y * 12 + (mo - 1) + delta;
   const ny = Math.floor(index / 12);
-  return `${ny}-${String((index % 12) + 1).padStart(2, '0')}`;
+  return `${String(ny).padStart(4, '0')}-${String((index % 12) + 1).padStart(2, '0')}`;
 }
 
 // '2026-11-03' -> "3 Nov"
