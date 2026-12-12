@@ -49,7 +49,7 @@ The frontend is split in a similar way: `api.js` talks to the server, `views/*` 
 | The overview is calculated by **one function** on the server. The Payments and Overview screens read the same response. | Numbers on two screens can never differ (4.1). |
 | The statement check first only compares. It writes only after "Save changes", in one transaction. | Nothing changes by mistake (5.1, 5.3). |
 | The category on a payment is a foreign key, not text. | Renaming a category rewrites nothing (3.1). |
-| `createApp({ dbPath, password, secure, seedDemo })` in `src/app.js`; `server.js` only reads the environment. | Tests run the app on an in-memory database. |
+| `createApp({ dbPath, password, secure, seedDemo, now })` in `src/app.js`; `server.js` only reads the environment. `now` is the clock, by default `Date.now`. | Tests run the app on an in-memory database and can move the time (1.2, 1.4). |
 | No real bank data in the repository. Demo data is made up. | It is personal data. |
 
 ## 3. Technologies
@@ -528,7 +528,7 @@ The bottom bar has three tabs: Payments, Overview, Statement. Settings open with
 ```
 server.js                    # reads env, calls createApp(), listen()
 src/
-  app.js                     # createApp({dbPath, password, secure, seedDemo})
+  app.js                     # createApp({dbPath, password, secure, seedDemo, now})
   routes.js                  # URL → controller, requireAuth
   db/        connection, schema, seed data
   lib/       money.js  date.js  text.js  errors.js

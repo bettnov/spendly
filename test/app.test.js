@@ -122,7 +122,15 @@ test('createApp: unknown /api path is a JSON 404', async () => {
   const app = createApp({ dbPath: ':memory:', password: 'x' });
   const { base, close } = await start(app);
   try {
-    const r = await fetch(`${base}/api/nothing`);
+    // logged out: 401 (since step 2); logged in: 404
+    assert.equal((await fetch(`${base}/api/nothing`)).status, 401);
+    const login = await fetch(`${base}/api/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'x' }),
+    });
+    const cookie = login.headers.getSetCookie()[0].split(';')[0];
+    const r = await fetch(`${base}/api/nothing`, { headers: { cookie } });
     assert.equal(r.status, 404);
     assert.equal((await r.json()).code, 'NOT_FOUND');
   } finally {
